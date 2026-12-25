@@ -74,6 +74,7 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST_CAR_PACK = 48;
     private static final int REQUEST_CAR_MOD_PAGE = 49;
     private static final int REQUEST_CAR_MOD_FILE = 50;
+    private static final int REQUEST_LIGHTING_MOD = 51;
     private static final String TREE_URI = "tree_uri";
     // Relative to the internal storage root (the "jogos" folder holds the user's games).
     static final String GAME_FOLDER_NAME = "jogos/ForzaHorizon2";
@@ -83,6 +84,8 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout checksList;
     private LinearLayout selectFolder;
     private LinearLayout selectIso;
+    private LinearLayout lightingMod;
+    private LinearLayout lightingModFile;  // its .zip
     private LinearLayout carPack;        // the new cars switch, on only with a mod folder chosen
     private LinearLayout carPackFolder;
     private LinearLayout stopIso;
@@ -1967,6 +1970,10 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout importSave = ui.actionRow(tr(R.string.import_a_save),
                 tr(R.string.from_an_export_or_an_automatic),
                 false, v -> withStorageAccess(this::chooseSaveToImport));
+        lightingMod = ui.toggleRow("Xbox One Lighting", tr(R.string.lighting_mod_description),
+                GameOptions.flag(this, GameOptions.LIGHTING_MOD), this::setLightingMod);
+        lightingModFile = ui.actionRow(tr(R.string.lighting_mod_choose), lightingModState(), false,
+                v -> selectLightingMod());
         carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
                 GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);
         carPackFolder = ui.actionRow(tr(R.string.car_mod_install), carPackDescription(), false, v -> carModTapped());
@@ -1983,8 +1990,52 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                         GameOptions.flag(this, GameOptions.HACK),
                         v -> GameOptions.flag(this, GameOptions.HACK, v))),
                 ui.footer(tr(R.string.hack_footer)),
+                ui.group(lightingMod, lightingModFile),
+                ui.footer(tr(R.string.lighting_mod_footer)),
                 ui.group(carPack, carPackFolder),
                 ui.footer(tr(R.string.car_pack_footer)));
+    }
+
+    private void setLightingMod(boolean on) {
+        // Without the mod, the switch asks for its .zip and stays off until then.
+        if (on && LightingMod.installed(this) == null) {
+            Menu.switchOf(lightingMod).setChecked(false);
+            selectLightingMod();
+            return;
+        }
+        GameOptions.flag(this, GameOptions.LIGHTING_MOD, on);
+    }
+
+    private String lightingModState() {
+        return tr(LightingMod.installed(this) != null ? R.string.lighting_mod_installed : R.string.car_mod_none);
+    }
+
+    private void selectLightingMod() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_LIGHTING_MOD);
+    }
+
+    private void installLightingMod(Uri zip) {
+        worker.execute(() -> {
+            String error = null;
+            try {
+                if (!LightingMod.install(this, zip)) error = tr(R.string.lighting_mod_invalid);
+            } catch (IOException | RuntimeException e) {
+                error = tr(R.string.car_mod_failed) + e.getMessage();
+            }
+            String problem = error;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                Menu.descriptionOf(lightingModFile).setText(lightingModState());
+                if (problem == null) {
+                    Menu.switchOf(lightingMod).setChecked(true);
+                    toast(tr(R.string.lighting_mod_done));
+                } else {
+                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("Xbox One Lighting").setMessage(problem).setPositiveButton("OK", null).show();
+                }
+            });
+        });
     }
 
     private void setCarPack(boolean on) {
@@ -2436,6 +2487,10 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                         data.getStringExtra(ModDownloadActivity.EXTRA_COOKIES));
             }
             showCarPack();
+            return;
+        }
+        if (requestCode == REQUEST_LIGHTING_MOD) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) installLightingMod(data.getData());
             return;
         }
         if (requestCode == REQUEST_CAR_PACK) {

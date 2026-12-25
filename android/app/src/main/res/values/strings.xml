@@ -388,6 +388,12 @@
     <string name="hack_money" formatted="false">Infinite money</string>
     <string name="hack_description" formatted="false">Your credits stay at 999,999,999, whatever you spend. Applies the next time the game starts.</string>
     <string name="hack_footer" formatted="false">The money goes into your save: turning this off keeps it. To be able to go back, export the save before turning it on.</string>
+    <string name="lighting_mod_description" formatted="false">Changes the sun, sky, fog and colors to look closer to the Xbox One version. Applies the next time the game starts.</string>
+    <string name="lighting_mod_choose" formatted="false">Choose the mod\'s .zip</string>
+    <string name="lighting_mod_installed" formatted="false">Installed. Tap to use another version.</string>
+    <string name="lighting_mod_done" formatted="false">Xbox One Lighting installed and turned on</string>
+    <string name="lighting_mod_footer" formatted="false">FH2 Xbox One Lighting is made by the community, is still being developed and is not part of this app. Your game files and your save do not change: turn it off to go back.</string>
+    <string name="lighting_mod_invalid" formatted="false">This file is not the lighting mod: it has to be the .zip with the Anthem folder inside.</string>
     <string name="car_pack" formatted="false">New cars</string>
     <string name="car_pack_description" formatted="false">Adds the cars of a mod you downloaded (Forza Horizon 2 XE or a similar pack). Applies the next time the game starts.</string>
     <string name="car_pack_folder" formatted="false">Mod folder</string>

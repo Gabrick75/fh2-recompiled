@@ -129,6 +129,7 @@ final class GameOptions {
     // Game files
     static final String GAME_ISO = "game_iso";            // path of the disc image read in place; "" = the folder
     static final String HACK = "hack";  // fh2_hack: endless credits, off by default
+    static final String LIGHTING_MOD = "lighting_mod";  // LightingMod's files (fh2_iluminacao_pasta), off by default
     static final String CAR_PACK = "car_pack";  // a car mod's files over the game's (fh2_carros_pasta), off by default
     static final String CAR_PACK_FOLDER = "car_pack_folder";  // path of the mod's folder, read in place; "" = none
     static final String CAR_MOD_DOWNLOAD = "car_mod_download";  // DownloadManager's id while it runs (CarModSetup)
@@ -608,6 +609,10 @@ final class GameOptions {
         // The FPS limit is the guest vblank rate (fpsLimit).
         args.add("--video_mode_refresh_rate=" + vblankRate(context));
         args.add("--fh2_hack=" + flag(context, HACK));
+        File lighting = LightingMod.installed(context);
+        if (flag(context, LIGHTING_MOD) && lighting != null) {
+            args.add("--fh2_iluminacao_pasta=" + lighting.getAbsolutePath());
+        }
         // Only with a folder: the cvar parser aborts on an empty value.
         String cars = get(context, CAR_PACK_FOLDER);
         if (flag(context, CAR_PACK) && !cars.isEmpty()) {
