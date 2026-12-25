@@ -1967,7 +1967,13 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout importSave = ui.actionRow(tr(R.string.import_a_save),
                 tr(R.string.from_an_export_or_an_automatic),
                 false, v -> withStorageAccess(this::chooseSaveToImport));
+        View mods = ui.pageTitle("MODS", null);  // a section as large as the page's own title
+        mods.setPadding(mods.getPaddingLeft(), dp(36), mods.getPaddingRight(), dp(12));
+        TextView moneyNote = ui.footer(tr(R.string.hack_footer));
         TextView lightingCredit = ui.footer(tr(R.string.lighting_mod_footer));
+        for (TextView note : new TextView[] {moneyNote, lightingCredit}) {  // another group follows, with no header
+            note.setPadding(note.getPaddingLeft(), note.getPaddingTop(), note.getPaddingRight(), dp(18));
+        }
         // The creator's name in the theme's color, as a link; the whole note answers to the tap.
         String creator = "u/Miatazy";
         android.text.SpannableString credit = new android.text.SpannableString(lightingCredit.getText());
@@ -1989,11 +1995,11 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.header("Save"),
                 ui.group(exportSave, importSave),
                 ui.footer(tr(R.string.export_copies_your_progress_profile_and, GAME_FOLDER_NAME)),
-                ui.header(tr(R.string.hack)),
+                mods,
                 ui.group(ui.toggleRow(tr(R.string.hack_money), tr(R.string.hack_description),
                         GameOptions.flag(this, GameOptions.HACK),
                         v -> GameOptions.flag(this, GameOptions.HACK, v))),
-                ui.footer(tr(R.string.hack_footer)),
+                moneyNote,
                 ui.group(ui.toggleRow("Xbox One Lighting", tr(R.string.lighting_mod_description),
                         GameOptions.flag(this, GameOptions.LIGHTING_MOD),
                         v -> GameOptions.flag(this, GameOptions.LIGHTING_MOD, v))),
