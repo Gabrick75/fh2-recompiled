@@ -297,7 +297,7 @@
     <string name="the_game_folder_has_an_invalid_2">La carpeta del juego contiene una ruta no válida.</string>
     <string name="the_game_may_not_start_with">Con él puede que el juego no abra. ¿Usarlo de todos modos?</string>
     <string name="the_game_may_not_start_with_2">Puede que el juego no abra con este driver.</string>
-    <string name="the_game_s_cap_30_is">El máximo de cuadros por segundo; 30 es el de Xbox 360. Por encima el juego muestra más cuadros si el dispositivo puede. Las pantallas de inicio y las cargas pueden llegar al doble. Más cuadros calientan más.</string>
+    <string name="the_game_s_cap_30_is">El máximo de cuadros por segundo, de 24 a Libre; 30 es el de Xbox 360. Por encima el juego muestra más cuadros si el dispositivo puede. Las pantallas de inicio y las cargas pueden llegar al doble. Más cuadros calientan más.</string>
     <string name="the_game_s_language_and_this">El idioma del juego y el de esta app.</string>
     <string name="the_gpu_starts_a_pass_s">La GPU empieza el siguiente paso del cuadro sin esperar a que termine el anterior. La imagen es la misma.</string>
     <string name="the_imported_driver_did_not_load">El driver importado no cargó (falta alguna de sus bibliotecas, o no es para esta GPU) y el sistema usó el driver de fábrica en su lugar.</string>

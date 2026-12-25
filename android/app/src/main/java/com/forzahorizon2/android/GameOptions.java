@@ -51,7 +51,7 @@ final class GameOptions {
     // Graphics
     static final String RENDERER = "renderer";                // "emulated" (Xenos) or "native" (nfsmw_renderizador)
     static final String RENDER_SCALE = "render_scale";        // gpu_escala_render: percent of 1280x720
-    static final String FPS = "fps";                          // the game's FPS limit, "0" = unlimited (fpsLimit)
+    static final String FPS = "fps";                          // the game's FPS limit, 24 to 119, "0" = unlimited (fpsLimit)
     static final String ANTI_ALIASING = "anti_aliasing";      // "off", "msaa", "fxaa"
     static final String MSAA_SAMPLES = "msaa_samples";        // "2", "4"
     static final String FXAA_QUALITY = "fxaa_quality";        // "normal", "high"
@@ -499,6 +499,20 @@ final class GameOptions {
             new GameLanguage("zh-TW", "繁體中文", R.string.game_language_zh_tw, 8, 101, false),
     };
 
+    static final int FPS_MIN = 24;
+    static final int FPS_FREE = 120;  // unlimited runs at this pace (vblankRate), so a limit of 120 is the same thing
+
+    /** The game's FPS limit, FPS_MIN to FPS_FREE - 1, or 0 for unlimited (also for a stored 120). */
+    static int fpsLimit(Context context) {
+        int fps;
+        try {
+            fps = Integer.parseInt(get(context, FPS).trim());
+        } catch (NumberFormatException e) {
+            fps = 30;
+        }
+        return fps <= 0 || fps >= FPS_FREE ? 0 : Math.max(FPS_MIN, fps);
+    }
+
     /**
      * The game's frame rate is paced by the emulated vblank, not by a timer of its own: in game it flips every 2nd
      * vblank (30 fps at the console's 60 Hz), in the start screens and loadings every one. So the limit is set by
@@ -510,13 +524,8 @@ final class GameOptions {
      * Moto G9 Play, ~200 draws per frame against ~1,700 at 60 Hz), and no phone reaches 120 fps in a race anyway.
      */
     static int vblankRate(Context context) {
-        int fps;
-        try {
-            fps = Integer.parseInt(get(context, FPS));
-        } catch (NumberFormatException e) {
-            fps = 30;
-        }
-        return fps <= 0 ? 240 : Math.max(30, Math.min(120, fps)) * 2;
+        int fps = fpsLimit(context);
+        return (fps == 0 ? FPS_FREE : fps) * 2;
     }
 
     /**

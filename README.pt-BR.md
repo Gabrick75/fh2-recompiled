@@ -64,7 +64,7 @@ O que este projeto acrescenta ao SDK:
 - Um launcher Android: renderizador emulado ou nativo, resolução de renderização em porcentagem, MSAA/FXAA,
   filtro anisotrópico, qualidade das sombras (nativo), detalhe do mundo (grama, objetos, reflexos, distância das
   sombras e multidão de 0,25x a 4x do Xbox 360, todos menos objetos também desligáveis; a grama, e desligar
-  sombras e multidão, no renderizador nativo), limite de FPS (de 30 a livre), geração de quadros (um quadro
+  sombras e multidão, no renderizador nativo), limite de FPS (de 24 a livre), geração de quadros (um quadro
   entre cada dois do jogo, de 30 para 60 na tela), modo de apresentação,
   fixação de threads, idioma do jogo e do app, um painel com FPS e uso de GPU, CPU e RAM, importar/exportar
   saves e cópias de segurança.

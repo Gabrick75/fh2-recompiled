@@ -260,7 +260,7 @@ public final class GameActivity extends SDLActivity
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
         }
-        int fps = Integer.parseInt(GameOptions.get(this, GameOptions.FPS));
+        int fps = GameOptions.fpsLimit(this);
         if (fps <= 0) {
             fps = 240;  // "Unlimited": the fastest mode the panel has.
         } else if (GameOptions.flag(this, GameOptions.FRAME_GEN)) {
@@ -279,9 +279,14 @@ public final class GameActivity extends SDLActivity
                 if (mode.getPhysicalWidth() != current.getPhysicalWidth()) {
                     continue;
                 }
-                // The lowest mode that still shows every frame the game makes.
-                if (mode.getRefreshRate() + 0.5f >= fps &&
-                        (best == null || mode.getRefreshRate() < best.getRefreshRate())) {
+                // The lowest mode that still shows every frame the game makes, for the same time each if there is
+                // one: 40 FPS go to 120 Hz, since on 60 Hz they would alternate one and two refreshes.
+                if (mode.getRefreshRate() + 0.5f < fps) {
+                    continue;
+                }
+                boolean even = evenPace(mode, fps);
+                if (best == null || (even != evenPace(best, fps) ? even
+                        : mode.getRefreshRate() < best.getRefreshRate())) {
                     best = mode;
                 }
             }
@@ -316,6 +321,11 @@ public final class GameActivity extends SDLActivity
         }
         getWindow().setAttributes(attrs);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    // Whether the mode's refresh rate is a whole multiple of the FPS (59.94 counts as 60).
+    private static boolean evenPace(Display.Mode mode, int fps) {
+        return Math.round(mode.getRefreshRate()) % fps == 0;
     }
 
     /*

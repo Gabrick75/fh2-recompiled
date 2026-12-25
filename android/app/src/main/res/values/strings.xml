@@ -299,7 +299,7 @@
     <string name="the_game_folder_has_an_invalid_2">The game folder has an invalid path.</string>
     <string name="the_game_may_not_start_with">The game may not start with it. Use it anyway?</string>
     <string name="the_game_may_not_start_with_2">The game may not start with this driver.</string>
-    <string name="the_game_s_cap_30_is">The most frames per second; 30 is the Xbox 360\'s. Above it the game shows more frames if the device keeps up. Start screens and loadings may reach twice the limit. More frames mean more heat.</string>
+    <string name="the_game_s_cap_30_is">The most frames per second, from 24 to Free; 30 is the Xbox 360\'s. Above it the game shows more frames if the device keeps up. Start screens and loadings may reach twice the limit. More frames mean more heat.</string>
     <string name="the_game_s_language_and_this">The game\'s language and this app\'s.</string>
     <string name="the_gpu_starts_a_pass_s">The GPU starts the frame\'s next step without waiting for the previous one to finish. The image is the same.</string>
     <string name="the_imported_driver_did_not_load">The imported driver did not load (one of its libraries is missing, or it is not for this GPU) and the system used the stock driver instead.</string>

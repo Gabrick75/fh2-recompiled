@@ -1002,10 +1002,37 @@ public final class MainActivity extends AppCompatActivity {
 
     // The game's FPS limit, through the emulated vblank rate (GameOptions.vblankRate). Both renderers.
     private LinearLayout fpsLimitRow() {
-        return ui.choiceRow(GameOptions.FPS, tr(R.string.fps_limit),
-                tr(R.string.the_game_s_cap_30_is),
-                new String[] {"30", "60", "90", "120", tr(R.string.free)},
-                new String[] {"30", "60", "90", "120", "0"});
+        LinearLayout box = ui.column();
+        LinearLayout readout = new LinearLayout(this);
+        readout.setOrientation(LinearLayout.HORIZONTAL);
+        readout.setGravity(Gravity.BOTTOM);
+        TextView limit = ui.text("", 22, Menu.PRIMARY, true);
+        TextView note = ui.text("", 13, Menu.SECONDARY, false);
+        note.setPadding(dp(10), 0, 0, dp(3));
+        readout.addView(limit);
+        readout.addView(note);
+        box.addView(readout);
+        // The last position is unlimited, stored as "0".
+        int stored = GameOptions.fpsLimit(this);
+        Slider slider = ui.slider(GameOptions.FPS_MIN, GameOptions.FPS_FREE, 1,
+                stored == 0 ? GameOptions.FPS_FREE : stored);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(2);
+        box.addView(slider, lp);
+        Runnable show = () -> {
+            int fps = GameOptions.fpsLimit(this);
+            limit.setText(fps == 0 ? tr(R.string.free) : fps + " FPS");
+            note.setText(fps == 30 ? tr(R.string.as_on_the_xbox_360) : "");
+        };
+        slider.addOnChangeListener((s, value, fromUser) -> {
+            if (!fromUser) return;
+            int fps = Math.round(value);
+            GameOptions.set(this, GameOptions.FPS, String.valueOf(fps >= GameOptions.FPS_FREE ? 0 : fps));
+            show.run();
+        });
+        show.run();
+        return ui.stackedRow(tr(R.string.fps_limit), tr(R.string.the_game_s_cap_30_is), box);
     }
 
     // present_frame_gen: a frame in the middle of every two the game makes. Both renderers (it works on the images).

@@ -297,7 +297,7 @@
     <string name="the_game_folder_has_an_invalid_2">A pasta do jogo contém um caminho inválido.</string>
     <string name="the_game_may_not_start_with">Com ele o jogo pode não abrir. Usar mesmo assim?</string>
     <string name="the_game_may_not_start_with_2">O jogo pode não abrir com este driver.</string>
-    <string name="the_game_s_cap_30_is">O máximo de quadros por segundo; 30 é o do Xbox 360. Acima disso o jogo mostra mais quadros se o aparelho der conta. Telas de início e carregamentos podem ir ao dobro. Mais quadros esquentam mais.</string>
+    <string name="the_game_s_cap_30_is">O máximo de quadros por segundo, de 24 a Livre; 30 é o do Xbox 360. Acima disso o jogo mostra mais quadros se o aparelho der conta. Telas de início e carregamentos podem ir ao dobro. Mais quadros esquentam mais.</string>
     <string name="the_game_s_language_and_this">O idioma do jogo e o deste app.</string>
     <string name="the_gpu_starts_a_pass_s">A GPU começa a próxima etapa do quadro sem esperar a anterior terminar. A imagem é a mesma.</string>
     <string name="the_imported_driver_did_not_load">O driver importado não carregou (falta alguma biblioteca dele, ou não é para esta GPU) e o sistema usou o driver de fábrica no lugar.</string>
