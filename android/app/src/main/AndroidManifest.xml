@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Only for the car mod's download page (ModDownloadActivity) and its download (CarModSetup). -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x00400000" android:required="false" />
     <application
         android:name=".DiagnosticsApplication"
@@ -45,6 +47,10 @@
             android:process=":gpu_probe"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false" />
+        <activity
+            android:name=".ModDownloadActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation"
             android:exported="false" />
         <activity
             android:name=".GameActivity"

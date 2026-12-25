@@ -391,7 +391,22 @@
     <string name="car_pack" formatted="false">New cars</string>
     <string name="car_pack_description" formatted="false">Adds the cars of a mod you downloaded (Forza Horizon 2 XE or a similar pack). Applies the next time the game starts.</string>
     <string name="car_pack_folder" formatted="false">Mod folder</string>
-    <string name="car_pack_folder_description" formatted="false">Choose the extracted folder: the one with the \"media\" folder inside</string>
     <string name="car_pack_footer" formatted="false">The mod is read from its own folder and your game files are never changed. The new cars go into your save: export it before turning this on, and do not turn it off while driving a new car or with one in the garage. Mods made for the Xbox 360 game only.</string>
     <string name="car_pack_invalid" formatted="false">This folder is not a car mod: it has no \"media/db/gamedb.slt\" inside. Extract the mod and pick the folder through the internal storage or the memory card (in the picker, menu ☰ → the device name).</string>
+    <string name="car_mod_install" formatted="false">Install mod</string>
+    <string name="car_mod_offer" formatted="false">Forza Horizon 2 XE adds more than 100 cars. It is made by the community and is not part of this app.\n\nThe download is 910 MB, from the mod\'s official page. Installed, it takes 1.3 GB. Use Wi-Fi and keep the app open while it installs.</string>
+    <string name="car_mod_download" formatted="false">Download</string>
+    <string name="car_mod_have_file" formatted="false">I have the .7z</string>
+    <string name="car_mod_none" formatted="false">Not installed</string>
+    <string name="car_mod_page_hint" formatted="false">Tap the page\'s download button. The app does the rest.</string>
+    <string name="car_mod_downloading" formatted="false">Downloading… %1$d %%</string>
+    <string name="car_mod_checking" formatted="false">Checking the file… %1$d %%</string>
+    <string name="car_mod_installing" formatted="false">Installing… %1$d %%. Keep the app open.</string>
+    <string name="car_mod_installed" formatted="false">Mod installed and turned on. The new cars are at the car dealer the next time the game starts.</string>
+    <string name="car_mod_stop" formatted="false">Stop the installation?</string>
+    <string name="car_mod_stop_yes" formatted="false">Stop</string>
+    <string name="car_mod_no_room" formatted="false">Not enough free space: it needs %1$s GB and there are %2$s GB free.</string>
+    <string name="car_mod_failed" formatted="false">"Could not install the mod: "</string>
+    <string name="car_mod_download_failed" formatted="false">The download failed. Try again.</string>
+    <string name="car_mod_wrong_file" formatted="false">This is not the expected file (Forza Horizon XE mod v1.2 BETA.7z, 910 MB). Try again from the mod\'s page.</string>
 </resources>

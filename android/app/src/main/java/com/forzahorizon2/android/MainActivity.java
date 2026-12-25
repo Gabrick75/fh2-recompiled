@@ -72,6 +72,8 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST_GPU_PROBE = 46;
     private static final int REQUEST_ISO = 47;
     private static final int REQUEST_CAR_PACK = 48;
+    private static final int REQUEST_CAR_MOD_PAGE = 49;
+    private static final int REQUEST_CAR_MOD_FILE = 50;
     private static final String TREE_URI = "tree_uri";
     // Relative to the internal storage root (the "jogos" folder holds the user's games).
     static final String GAME_FOLDER_NAME = "jogos/ForzaHorizon2";
@@ -195,7 +197,9 @@ public final class MainActivity extends AppCompatActivity {
         if (content != null && pages[ACHIEVEMENTS] != null) rebuildPage(ACHIEVEMENTS);
         if (hasStorageAccess()) {
             showGameFolder(null);
+            CarModSetup.resume(this);
         }
+        showCarPack();
     }
 
     @Override
@@ -1959,8 +1963,7 @@ public final class MainActivity extends AppCompatActivity {
                 false, v -> withStorageAccess(this::chooseSaveToImport));
         carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
                 GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);
-        carPackFolder = ui.actionRow(tr(R.string.car_pack_folder), carPackDescription(), false,
-                v -> withStorageAccess(this::selectCarPack));
+        carPackFolder = ui.actionRow(tr(R.string.car_mod_install), carPackDescription(), false, v -> carModTapped());
         return pageScroll(ui.pageTitle(pageName(GAME),
                         tr(R.string.the_game_files_and_your_progress)),
                 ui.header(tr(R.string.game_folder)),
@@ -1979,18 +1982,70 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
     }
 
     private void setCarPack(boolean on) {
+        // Without a mod there is nothing to turn on: the switch offers to install it, and stays off until then.
+        if (on && CarPack.chosen(this) == null) {
+            Menu.switchOf(carPack).setChecked(false);
+            if (CarModSetup.stage() == CarModSetup.Stage.IDLE) offerCarMod();
+            return;
+        }
         GameOptions.flag(this, GameOptions.CAR_PACK, on);
-        // Without a mod there is nothing to turn on: the switch asks for its folder, and goes back off without one.
-        if (on && CarPack.chosen(this) == null) withStorageAccess(this::selectCarPack);
     }
+
+    // The mod's row: installs it, or stops the installation that is going on.
+    private void carModTapped() {
+        if (CarModSetup.stage() == CarModSetup.Stage.IDLE) {
+            offerCarMod();
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(tr(R.string.car_mod_stop)).setNegativeButton(tr(R.string.close), null)
+                .setPositiveButton(tr(R.string.car_mod_stop_yes), (dialog, which) -> CarModSetup.cancel()).show();
+    }
+
+    private void offerCarMod() {
+        withStorageAccess(() -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(tr(R.string.car_mod_install)).setMessage(tr(R.string.car_mod_offer))
+                .setPositiveButton(tr(R.string.car_mod_download), (dialog, which) -> {
+                    if (hasRoomForCarMod(true)) {
+                        startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
+                    }
+                })
+                .setNegativeButton(tr(R.string.car_mod_have_file), (dialog, which) -> {
+                    if (hasRoomForCarMod(false)) {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_CAR_MOD_FILE);
+                    }
+                })
+                .setNeutralButton(tr(R.string.car_pack_folder), (dialog, which) -> selectCarPack()).show());
+    }
+
+    private boolean hasRoomForCarMod(boolean download) {
+        String problem = CarModSetup.roomProblem(download);
+        if (problem != null) carMessage(problem);
+        return problem == null;
+    }
+
+    private void carMessage(String text) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(tr(R.string.car_pack)).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    // The mod's row and switch, and every half second while it downloads or installs.
+    private final Runnable carPackTick = this::showCarPack;
 
     private void selectCarPack() {
         startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_CAR_PACK);
     }
 
     private String carPackDescription() {
+        switch (CarModSetup.stage()) {
+            case DOWNLOADING: return tr(R.string.car_mod_downloading, CarModSetup.percent());
+            case CHECKING: return tr(R.string.car_mod_checking, CarModSetup.percent());
+            case INSTALLING: return tr(R.string.car_mod_installing, CarModSetup.percent());
+            default:
+        }
         File folder = CarPack.chosen(this);
-        return folder != null ? folder.getAbsolutePath() : tr(R.string.car_pack_folder_description);
+        return folder != null ? folder.getAbsolutePath() : tr(R.string.car_mod_none);
     }
 
     // The folder is read on the worker: it may be on a slow memory card.
@@ -2004,7 +2059,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                     GameOptions.set(this, GameOptions.CAR_PACK_FOLDER, folder.getAbsolutePath());
                     Menu.switchOf(carPack).setChecked(true);
                 } else {
-                    message(tr(R.string.car_pack_invalid));
+                    carMessage(tr(R.string.car_pack_invalid));
                 }
                 showCarPack();
             });
@@ -2012,7 +2067,22 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
     }
 
     private void showCarPack() {
+        mainHandler.removeCallbacks(carPackTick);
+        if (carPack == null || isFinishing() || isDestroyed()) return;
+        boolean busy = CarModSetup.stage() != CarModSetup.Stage.IDLE;
         Menu.descriptionOf(carPackFolder).setText(carPackDescription());
+        // The phone sleeping would stop the installation; Android's download goes on by itself.
+        carPack.setKeepScreenOn(busy);
+        if (busy) {
+            if (resumed) mainHandler.postDelayed(carPackTick, 500);
+            return;
+        }
+        String error = CarModSetup.takeError();
+        if (error != null) carMessage(error);
+        if (CarModSetup.takeInstalled()) {
+            Menu.switchOf(carPack).setChecked(true);
+            carMessage(tr(R.string.car_mod_installed));
+        }
         if (CarPack.chosen(this) == null) Menu.switchOf(carPack).setChecked(false);
     }
 
@@ -2298,6 +2368,16 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         }
         if (requestCode == REQUEST_STORAGE_ACCESS || requestCode == REQUEST_LEGACY_STORAGE) {
             storageAccessAnswered();
+            return;
+        }
+        if (requestCode == REQUEST_CAR_MOD_PAGE || requestCode == REQUEST_CAR_MOD_FILE) {
+            if (resultCode == RESULT_OK && data != null) {
+                if (requestCode == REQUEST_CAR_MOD_FILE) CarModSetup.installFrom(this, data.getData());
+                else CarModSetup.download(this, data.getStringExtra(ModDownloadActivity.EXTRA_URL),
+                        data.getStringExtra(ModDownloadActivity.EXTRA_USER_AGENT),
+                        data.getStringExtra(ModDownloadActivity.EXTRA_COOKIES));
+            }
+            showCarPack();
             return;
         }
         if (requestCode == REQUEST_CAR_PACK) {

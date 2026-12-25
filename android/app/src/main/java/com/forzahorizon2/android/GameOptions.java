@@ -131,6 +131,7 @@ final class GameOptions {
     static final String HACK = "hack";  // fh2_hack: endless credits, off by default
     static final String CAR_PACK = "car_pack";  // a car mod's files over the game's (fh2_carros_pasta), off by default
     static final String CAR_PACK_FOLDER = "car_pack_folder";  // path of the mod's folder, read in place; "" = none
+    static final String CAR_MOD_DOWNLOAD = "car_mod_download";  // DownloadManager's id while it runs (CarModSetup)
     // Home screen
     static final String GAMERTAG = "gamertag";  // user_gamertag: the name the game shows (cleanGamertag)
     static final String HOME_VIDEO_SOUND = "home_video_sound";  // the home screen video with sound, off by default
@@ -182,6 +183,7 @@ final class GameOptions {
             case GAME_LANGUAGE: return systemGameLanguage();
             case GAME_ISO: return "";
             case CAR_PACK_FOLDER: return "";
+            case CAR_MOD_DOWNLOAD: return "";
             case GAMERTAG: return "Player";
             case APP_LANGUAGE: return "";  // the system's: Android picks from the phone's languages
             default: throw new IllegalArgumentException(key);

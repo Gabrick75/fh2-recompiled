@@ -38,6 +38,8 @@ ReXGlue SDK v0.10.0.
 | [fmt](https://github.com/fmtlib/fmt), [spdlog](https://github.com/gabime/spdlog) | MIT |
 | [xxHash](https://github.com/Cyan4973/xxHash) | BSD-2-Clause |
 | [SIMDe](https://github.com/simd-everywhere/simde) | MIT |
+| [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) (Android launcher) | Apache-2.0 |
+| [XZ for Java](https://tukaani.org/xz/java.html) (Android launcher) | Public domain |
 | [toml++](https://github.com/marzer/tomlplusplus) | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | MIT |
 | [o1heap](https://github.com/pavel-kirienko/o1heap) | MIT |

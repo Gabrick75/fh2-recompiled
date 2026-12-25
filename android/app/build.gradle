@@ -99,4 +99,7 @@ dependencies {
     // The launcher's menu (switches, sliders, buttons; the rest is drawn by Menu.java).
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.google.android.material:material:1.11.0'
+    // The car mod's .7z (CarModArchive.java). 1.21 is the last commons-compress without dependencies of its own.
+    implementation 'org.apache.commons:commons-compress:1.21'
+    implementation 'org.tukaani:xz:1.9'
 }
