@@ -356,7 +356,7 @@
     <string name="world_crowd">Multidão</string>
     <string name="world_crowd_description">Quantas pessoas aparecem e até que distância. É o que mais pesa no festival. Desligada: sem multidão, no renderizador nativo.</string>
     <string name="world_traffic">Tráfego</string>
-    <string name="world_traffic_description">Quantos carros circulam pelas estradas, aqueles com quem não dá para apostar corrida. O jogo comporta 14 ao mesmo tempo: a partir de 2x as estradas movimentadas já chegam nisso, e acima disso eles reaparecem mais rápido. 8x e 16x também os mantêm mais perto de você, para estradas mais cheias. Desligado: estradas vazias.</string>
+    <string name="world_traffic_description">Quantos carros circulam pelas estradas, aqueles com quem não dá para apostar corrida. O jogo comporta 14 ao mesmo tempo: a partir de 2x as estradas movimentadas já chegam nisso, o festival também ganha carros, e acima disso eles reaparecem mais rápido. 8x e 16x também os mantêm mais perto de você, para estradas mais cheias. Desligado: estradas vazias.</string>
     <string name="world_detail">Detalhe do mundo</string>
     <string name="world_detail_footer">1x é o do Xbox 360. Acima disso o mundo fica mais cheio e o fps cai; abaixo, o jogo fica mais rápido. Vale ao abrir o jogo; a grama, e desligar sombras e multidão, no renderizador nativo.</string>
     <string name="world_grass">Grama</string>

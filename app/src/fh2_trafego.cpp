@@ -12,6 +12,13 @@
 // traffic from 8 on) into tables of 22 all over it. So above 4x, where the 14 are always out, they are kept closer
 // instead: the game puts them 330 m from the player and takes them away at 370 m (sub_82CD44D8), and 8x and 16x bring
 // both nearer, 0.71 and 0.5 times. The festival's cars, which can be raced, are left alone.
+//
+// More was tried and crashes the game with a single car over: the tables sit inside its objects, and the entry of a
+// 23rd car (index 22) is on top of the pointers that follow (sub_82487658). Indices 6 and 7 are free in the open
+// world, but 0 to 7 are the full cars (the player, rivals) and a traffic car has not all that the game calls on them.
+//
+// The roads of the festival (type 8 in AIOpenWorld.xml) have no traffic at all, density 0, which no factor changes:
+// above 1x they get the density of a quiet road, and a speed, which is 0 for them too.
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -32,6 +39,10 @@ REXCVAR_DEFINE_DOUBLE(fh2_mundo_trafego, 1.0, "FH2",
 namespace {
 
 constexpr uint32_t kTraffic = 2;  // the game's car types: 1 festival, 2 traffic
+constexpr uint32_t kFestivalRoad = 8;
+constexpr double kFestivalDensity = 0.3;  // the game's roads go from 0.1 (dirt) to 3 (freeway) by day
+constexpr double kFestivalSpeed = 8.9;    // m/s (20 mph); the game's other roads have 30 to 60 mph
+uint32_t g_roads = 0;                     // the types of road around since the last [traffic] line, a bit each
 
 double Factor() {
   static const double factor = REXCVAR_GET(fh2_mundo_trafego);
@@ -54,6 +65,8 @@ void ScaleF32(uint8_t* p, double by) {
 }  // namespace
 
 REX_EXTERN(__imp__sub_82CD14A0);
+REX_EXTERN(__imp__sub_82CD3460);
+REX_EXTERN(__imp__sub_82CD3540);
 REX_EXTERN(__imp__sub_82CD40E8);
 REX_EXTERN(__imp__sub_82CD44D8);
 REX_EXTERN(__imp__sub_82CD9390);
@@ -64,6 +77,28 @@ REX_HOOK_RAW(sub_82CD14A0) {
   __imp__sub_82CD14A0(ctx, base);
   if (traffic) {
     ctx.f1.f64 *= Factor();
+  }
+}
+
+// f1 = the density of cars of type r4 on roads of type r5.
+REX_HOOK_RAW(sub_82CD3460) {
+  const bool traffic = ctx.r4.u32 == kTraffic;
+  const uint32_t road = ctx.r5.u32;
+  __imp__sub_82CD3460(ctx, base);
+  if (traffic) {
+    g_roads |= road < 32 ? 1u << road : 0;
+    if (road == kFestivalRoad && Factor() > 1 && ctx.f1.f64 < kFestivalDensity) {
+      ctx.f1.f64 = kFestivalDensity;
+    }
+  }
+}
+
+// f1 = the speed of cars of type r4 on roads of type r5.
+REX_HOOK_RAW(sub_82CD3540) {
+  const bool festival = ctx.r4.u32 == kTraffic && ctx.r5.u32 == kFestivalRoad;
+  __imp__sub_82CD3540(ctx, base);
+  if (festival && Factor() > 1 && ctx.f1.f64 <= 0) {
+    ctx.f1.f64 = kFestivalSpeed;
   }
 }
 
@@ -89,7 +124,8 @@ REX_HOOK_RAW(sub_82CD9390) {
       count.r1.u64 -= 0x200;  // its own stack, below the caller's
       count.r4.u64 = kTraffic;
       __imp__sub_82CD40E8(count, base);
-      REXLOG_INFO("[traffic] {}x: {} cars", factor, count.r3.u32);
+      REXLOG_INFO("[traffic] {}x: {} cars, roads {:X}", factor, count.r3.u32, g_roads);
+      g_roads = 0;
     }
   }
   if (factor > 1) {
