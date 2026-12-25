@@ -358,7 +358,7 @@
     <string name="world_crowd">Crowd</string>
     <string name="world_crowd_description">How many people there are and how far away they are drawn. It weighs the most at the festival. Off: no crowd, with the native renderer.</string>
     <string name="world_traffic">Traffic</string>
-    <string name="world_traffic_description">How many cars drive around on the roads, the ones that cannot be raced. The game has room for 14 at a time: from 2x busy roads already reach it, the festival gets some too, and above that they come back sooner. 8x and 16x also keep them closer to you, for fuller roads. Off: empty roads.</string>
+    <string name="world_traffic_description">How many cars drive around on the roads, the ones that cannot be raced. The game has room for 14 at a time: from 2x busy roads already reach it, and above that they come back sooner. 8x and 16x also keep them closer to you, for fuller roads, and only 16x puts cars on the roads the game leaves empty, as around the festival. Off: empty roads.</string>
     <string name="world_detail">World detail</string>
     <string name="world_detail_footer">1x is the Xbox 360\'s. Above it the world looks fuller and the frame rate drops; below it the game runs faster. Applied when the game starts; grass, and turning shadows and the crowd off, with the native renderer.</string>
     <string name="world_grass">Grass</string>
