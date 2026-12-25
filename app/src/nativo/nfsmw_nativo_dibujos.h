@@ -123,8 +123,8 @@ struct ImagenNativa {
   // the target clears it.
   bool ms_valida = false;
   // fh2_nativo_msaa_prof_perezosa (depth targets) and fh2_nativo_msaa_color_perezoso (color): the multisample image is
-  // newer than the image above, because the last MSAA pass skipped its in-pass resolve. Whoever reads the image resolves it first
-  // (DibujosVulkan::ResolverMsPendiente).
+  // newer than the image above, because the last MSAA pass skipped its in-pass resolve. Whoever reads the image
+  // resolves it first (DibujosVulkan::ResolverMsPendiente).
   bool ms_sin_resolver = false;
   // Which MSAA passes of the frame are followed by such a read (bit = order of the pass within the frame, the last
   // bit for all the later ones): the next frame resolves those in the pass, which is cheaper than an extra pass.
@@ -132,13 +132,6 @@ struct ImagenNativa {
   uint64_t ms_leidas = 0;
   uint64_t ms_leidas_antes = 0;
   uint32_t ms_orden = 0;
-  // fh2_nativo_msaa_color_sin_guardar (color targets): the order of its MSAA passes within the frame, and for each one
-  // the frames in a row in which nothing loaded the samples it left (negative = wait, a guess failed there).
-  uint64_t ms_color_fotograma = UINT64_MAX;
-  uint32_t ms_color_orden = 0;
-  uint32_t ms_color_sitio = 0;    // the last pass's
-  bool ms_color_perdida = false;  // the last pass did not store them
-  std::array<int16_t, 64> ms_color_racha{};
 #endif
 };
 

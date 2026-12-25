@@ -348,23 +348,16 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_borrar_entera, true, "FH2",
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_prof_perezosa, true, "FH2",
                     "Native renderer: with persistent MSAA, a pass resolves its depth only if something reads it "
                     "(false = every MSAA pass resolves it)");
-// The game ends most scene passes copying the color and clearing it: the copy reads the 1x image, the clear replaces
-// the samples, and nobody ever loads the ones the pass stored. The store is decided when the pass opens, before that is
-// known, so it goes by history: a pass (by its order on the target within the frame) whose color samples nothing loaded
-// in the last frames does not store them. If a later pass does need them it goes 1x over the resolved image, which is
-// always right: that frame loses antialiasing from there to the next clear, and that pass stores again for a while.
-REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_sin_guardar, false, "FH2",
-                    "Native renderer: with persistent MSAA, a pass does not store its color samples if in the last "
-                    "frames nothing loaded them (false = every MSAA pass stores them)");
-// The other passes, the ones whose samples the next pass does load, were closed by a depth copy or a change of target:
-// their resolved color is replaced before anyone reads it. Same mechanism as fh2_nativo_msaa_prof_perezosa.
-REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_perezoso, false, "FH2",
+// Same for the color of the passes closed by a depth copy or a change of target: the next pass loads their samples and
+// replaces the resolved color before anyone reads it (7-10 of ~11-15 passes a frame). S23 A/B in one run (3 s windows,
+// 615 MHz, 6 pairs in game): -13 % of GPU time, +14 % fps. Not storing the samples of the passes whose color the game
+// clears next was measured in the same run and changed nothing.
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_perezoso, true, "FH2",
                     "Native renderer: with persistent MSAA, a pass resolves its color only if something reads it "
                     "(false = every MSAA pass resolves it)");
 REXCVAR_DEFINE_INT32(fh2_nativo_msaa_color_alternar_s, 0, "FH2",
-                     "Test: alternate neither, fh2_nativo_msaa_color_sin_guardar, neither, "
-                     "fh2_nativo_msaa_color_perezoso every this many seconds, logged ('MSAA color A/B'); 0 = use the "
-                     "cvars");
+                     "Test: alternate fh2_nativo_msaa_color_perezoso every this many seconds, logged ('MSAA color "
+                     "A/B'); 0 = use the cvar");
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_a2c, false, "FH2",
                     "Native renderer: with MSAA, foliage, fences and crowd use real alpha to coverage instead of the "
                     "alpha test (softer edges, but grainy bushes on phones)")
@@ -7033,8 +7026,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
   }
   void OlvidarMsPendiente(const ImagenNativa* imagen) override {
-    ms_destinos_.erase(std::remove(ms_destinos_.begin(), ms_destinos_.end(), imagen),
-                            ms_destinos_.end());
+    ms_destinos_.erase(std::remove(ms_destinos_.begin(), ms_destinos_.end(), imagen), ms_destinos_.end());
   }
 
   // The 1x image is being read after its last MSAA pass: that pass should resolve it next frame.
@@ -7114,40 +7106,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return !((img.ms_leidas_antes >> bit) & 1);
   }
 
-  // fh2_nativo_msaa_color_sin_guardar. The MSAA pass about to open over img (a color target) takes its place in the
-  // frame's order; whether it may leave its samples unstored. ImagenNativa::ms_color_racha counts, per place, the
-  // frames in a row in which nothing loaded them (MuestrasDeColorLeidas resets it).
-  bool DejarColorSinGuardar(ImagenNativa& img, bool permitido) {
-    if (img.ms_color_fotograma != fotograma_) {
-      img.ms_color_fotograma = fotograma_;
-      img.ms_color_orden = 0;
-    }
-    constexpr uint32_t kUltima = uint32_t(std::tuple_size_v<decltype(img.ms_color_racha)>) - 1;
-    const uint32_t sitio = std::min(img.ms_color_orden++, kUltima);
-    img.ms_color_sitio = sitio;
-    int16_t& racha = img.ms_color_racha[sitio];
-    const bool sobra = sitio < kUltima && racha >= 8;  // the last place is shared by all the later passes
-    racha = int16_t(std::min(racha + 1, 1000));
-    return sobra && permitido;
-  }
-  // A pass loads (or needed) the color samples of the last MSAA pass over img. perdidas: they had not been stored.
-  void MuestrasDeColorLeidas(ImagenNativa& img, bool perdidas) {
-    img.ms_color_racha[img.ms_color_sitio] = perdidas ? -240 : 0;
-    ++(perdidas ? ms_color_fallos_ : ms_color_leidos_);
-  }
-
-  // fh2_nativo_msaa_color_sin_guardar (bit 0) and fh2_nativo_msaa_color_perezoso (bit 1), or their A/B test.
-  // Decided once per frame.
-  uint32_t ModoColorMs() {
+  // fh2_nativo_msaa_color_perezoso, or its A/B test. Decided once per frame.
+  bool ColorPerezoso() {
     if (ms_ab_fotograma_ == fotograma_) {
-      return ms_ab_modo_;
+      return ms_ab_perezoso_;
     }
     ms_ab_fotograma_ = fotograma_;
     const int32_t periodo = REXCVAR_GET(fh2_nativo_msaa_color_alternar_s);
     if (periodo <= 0) {
-      ms_ab_modo_ = (REXCVAR_GET(fh2_nativo_msaa_color_sin_guardar) ? 1u : 0u) |
-                    (REXCVAR_GET(fh2_nativo_msaa_color_perezoso) ? 2u : 0u);
-      return ms_ab_modo_;
+      ms_ab_perezoso_ = REXCVAR_GET(fh2_nativo_msaa_color_perezoso);
+      return ms_ab_perezoso_;
     }
     using Reloj = std::chrono::steady_clock;
     const Reloj::time_point ahora = Reloj::now();
@@ -7157,18 +7125,14 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         const double s = std::chrono::duration<double>(ahora - ms_ab_desde_).count();
         const double n = double(std::max<uint64_t>(1, fotograma_ - ms_ab_fotograma_desde_));
         REXLOG_INFO("[fh2 nativo] MSAA color A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
-                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.1f} colores sin guardar, {:.1f} "
-                    "guardados, {:.1f} leidos luego, {} fallos, {:.1f} sin resolver, "
-                    "{:.1f} resueltos aparte",
-                    ms_ab_ventana_, ms_ab_modo_ == 1 ? "SIN GUARDAR" : (ms_ab_modo_ == 2 ? "SIN RESOLVER" : "siempre"), s, n / s,
+                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.1f} colores sin resolver, "
+                    "{:.1f} resueltos aparte, {} fallos",
+                    ms_ab_ventana_, ms_ab_perezoso_ ? "SIN RESOLVER" : "siempre", s, n / s,
                     gpu > 0 ? double(gpu - ms_ab_gpu_desde_) / 1e6 / n : 0.0,
                     double(dibujados_ - ms_ab_dibujos_desde_) / n, double(msaa_pases_ - ms_ab_pases_desde_) / n,
                     double(msaa_sin_borrado_ - ms_ab_1x_desde_) / n,
-                    double(ms_color_sin_ - ms_color_sin_desde_) / n,
-                    double(ms_color_guardados_ - ms_color_guardados_desde_) / n,
-                    double(ms_color_leidos_ - ms_color_leidos_desde_) / n, ms_color_fallos_,
                     double(ms_color_diferidos_ - ms_color_diferidos_desde_) / n,
-                    double(ms_color_aparte_ - ms_color_aparte_desde_) / n);
+                    double(ms_color_aparte_ - ms_color_aparte_desde_) / n, ms_prof_fallos_);
       }
       ++ms_ab_ventana_;
       ms_ab_desde_ = ahora;
@@ -7177,14 +7141,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       ms_ab_dibujos_desde_ = dibujados_;
       ms_ab_pases_desde_ = msaa_pases_;
       ms_ab_1x_desde_ = msaa_sin_borrado_;
-      ms_color_sin_desde_ = ms_color_sin_;
-      ms_color_guardados_desde_ = ms_color_guardados_;
-      ms_color_leidos_desde_ = ms_color_leidos_;
       ms_color_diferidos_desde_ = ms_color_diferidos_;
       ms_color_aparte_desde_ = ms_color_aparte_;
-      ms_ab_modo_ = ms_ab_ventana_ % 4 == 1 ? 1u : (ms_ab_ventana_ % 4 == 3 ? 2u : 0u);
+      ms_ab_perezoso_ = ms_ab_ventana_ % 2 == 1;
     }
-    return ms_ab_modo_;
+    return ms_ab_perezoso_;
   }
 #endif
 
@@ -12839,11 +12800,6 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     if (muestras_max >= 2 && !todo_borrado && !continua_ms) {
       ++msaa_sin_borrado_;
-      for (uint32_t i = 0; i < 4; ++i) {
-        if (imagenes[i] && !(mascara_borrar & (1u << i)) && !imagenes[i]->ms_valida && imagenes[i]->ms_color_perdida) {
-          MuestrasDeColorLeidas(*imagenes[i], true);
-        }
-      }
     } else if (muestras_max >= 2 && PrepararMs(imagenes, muestras_max)) {
       if (continua_ms) {
         ++msaa_continuados_;
@@ -12869,30 +12825,19 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     // fh2_nativo_msaa_prof_perezosa: may this pass leave its depth only in the multisample image?
     const bool prof_perezosa =
-        muestras >= 2 && imagenes[4] && DejarSinResolver(*imagenes[4], ancho, alto, REXCVAR_GET(fh2_nativo_msaa_prof_perezosa));
-    // fh2_nativo_msaa_color_perezoso: which color targets keep the pass only in their samples; and
-    // fh2_nativo_msaa_color_sin_guardar: which keep no samples (never both).
-    uint32_t color_sin_resolver = 0, color_sin_guardar = 0;
-    const uint32_t modo_color = muestras >= 2 ? ModoColorMs() : 0;
+        muestras >= 2 && imagenes[4] && DejarSinResolver(*imagenes[4], ancho, alto,
+                                                                        REXCVAR_GET(fh2_nativo_msaa_prof_perezosa));
+    // fh2_nativo_msaa_color_perezoso: the same for its color targets.
+    uint32_t color_sin_resolver = 0;
     for (uint32_t i = 0; muestras >= 2 && i < 4; ++i) {
-      if (imagenes[i]) {
-        if (modo_base == kCargaLeer && !(mascara_borrar & (1u << i))) {
-          MuestrasDeColorLeidas(*imagenes[i], false);
-        }
-        if (DejarSinResolver(*imagenes[i], ancho, alto, (modo_color & 2) != 0)) {
-          color_sin_resolver |= 1u << i;
-        }
-        if (DejarColorSinGuardar(*imagenes[i], (modo_color & 1) && !((color_sin_resolver >> i) & 1) &&
-                                                   REXCVAR_GET(fh2_nativo_msaa_persistente))) {
-          color_sin_guardar |= 1u << i;
-        }
+      if (imagenes[i] && DejarSinResolver(*imagenes[i], ancho, alto, ColorPerezoso())) {
+        color_sin_resolver |= 1u << i;
       }
     }
     muestras_pase_ = muestras;
     VkRenderPass pase = PaseDe(formatos,
                                modo_base | (mascara_borrar << 4) |
                                    (prof_perezosa ? kCargaSinResolverProfundidad : 0) |
-                                   (color_sin_guardar << kCargaSinGuardarColor) |
                                    (color_sin_resolver << kCargaSinResolverColor),
                                muestras);
     if (!pase && muestras >= 2) {
@@ -13073,14 +13018,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       }
       // fh2_nativo_msaa_persistente: an MSAA pass stores its samples; a 1x pass leaves them behind its resolved image.
       if (imagenes[i]) {
-        const bool perdida = muestras >= 2 && ((color_sin_guardar >> i) & 1);
-        imagenes[i]->ms_valida = muestras >= 2 && !perdida && REXCVAR_GET(fh2_nativo_msaa_persistente);
-        imagenes[i]->ms_color_perdida = perdida;
+        imagenes[i]->ms_valida = muestras >= 2 && REXCVAR_GET(fh2_nativo_msaa_persistente);
         imagenes[i]->ms_sin_resolver = (sin_resolver >> i) & 1;
         ms_color_diferidos_ += i < 4 ? (sin_resolver >> i) & 1 : 0;
-        if (muestras >= 2 && i < 4) {
-          ++(perdida ? ms_color_sin_ : ms_color_guardados_);
-        }
       }
     }
 #endif
@@ -13152,10 +13092,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // (fh2_nativo_msaa_prof_perezosa). Compatible with the usual one: resolve attachments do not count for that in a
   // render pass of one subpass, so the pipelines are the same.
   enum : uint32_t { kCargaSinResolverProfundidad = 1u << 12 };
-  // Bits 13-16: color attachments whose samples the MSAA pass does not store (fh2_nativo_msaa_color_sin_guardar).
-  enum : uint32_t { kCargaSinGuardarColor = 13 };
-  // Bits 17-20: color attachments the MSAA pass does not resolve (fh2_nativo_msaa_color_perezoso).
-  enum : uint32_t { kCargaSinResolverColor = 17 };
+  // Bits 13-16: color attachments the MSAA pass does not resolve (fh2_nativo_msaa_color_perezoso).
+  enum : uint32_t { kCargaSinResolverColor = 13 };
 
   VkRenderPass PaseDe(const uint32_t formatos[5], uint32_t modo_carga = kCargaLeer
 #if defined(FH2_RECOMP)
@@ -13364,8 +13302,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                                          : VK_ATTACHMENT_LOAD_OP_LOAD;
       a.storeOp =
 #if defined(FH2_RECOMP)
-          con_ms && (!ms_guarda || (i < 4 && ((modo_carga >> (kCargaSinGuardarColor + i)) & 1)))
-              ? VK_ATTACHMENT_STORE_OP_DONT_CARE :
+          con_ms && !ms_guarda ? VK_ATTACHMENT_STORE_OP_DONT_CARE :
 #endif
                                VK_ATTACHMENT_STORE_OP_STORE;
       a.stencilLoadOp = i != 4                 ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
@@ -16299,18 +16236,14 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // fh2_nativo_msaa_prof_perezosa
   std::vector<ImagenNativa*> ms_destinos_;  // targets some MSAA pass has used (a handful)
   uint64_t ms_prof_fallos_ = 0;
-  // fh2_nativo_msaa_color_sin_guardar: color attachments of MSAA passes that did not store their samples, that did, how
-  // many were loaded later, and how many were needed but had not been stored.
-  uint64_t ms_color_sin_ = 0, ms_color_guardados_ = 0, ms_color_leidos_ = 0, ms_color_fallos_ = 0;
   // fh2_nativo_msaa_color_perezoso: colors left unresolved, and resolved later in a pass of their own.
   uint64_t ms_color_diferidos_ = 0, ms_color_aparte_ = 0;
   uint64_t ms_ab_fotograma_ = UINT64_MAX;
-  uint32_t ms_ab_modo_ = 0;
+  bool ms_ab_perezoso_ = false;
   // Its A/B test.
   int64_t ms_ab_ventana_ = -1;
   std::chrono::steady_clock::time_point ms_ab_desde_{};
   uint64_t ms_ab_fotograma_desde_ = 0, ms_ab_dibujos_desde_ = 0, ms_ab_pases_desde_ = 0, ms_ab_1x_desde_ = 0;
-  uint64_t ms_color_sin_desde_ = 0, ms_color_guardados_desde_ = 0, ms_color_leidos_desde_ = 0;
   uint64_t ms_color_diferidos_desde_ = 0, ms_color_aparte_desde_ = 0;
   int64_t ms_ab_gpu_desde_ = 0;
 #endif
