@@ -617,22 +617,28 @@ public final class MainActivity extends AppCompatActivity {
         homeSound.setContentDescription(tr(sound ? R.string.video_sound_off : R.string.video_sound_on));
     }
 
-    /** A button of the name dialog: Play's plate without its bands, magenta (save) or dark (cancel). */
+    /** A button of the launcher's own dialogs: Play's plate without its bands, magenta (primary) or dark. */
     private MaterialButton dialogButton(String text, boolean primary) {
+        return dialogButton(text, primary, 15, 52, 120);
+    }
+
+    private MaterialButton dialogButton(String text, boolean primary, float sp, int heightDp, int minWidthDp) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         button.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
         button.setAllCaps(true);
         button.setLetterSpacing(0.04f);
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinWidth(dp(120));
+        button.setMinWidth(dp(minWidthDp));
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
         button.setLayerType(View.LAYER_TYPE_SOFTWARE, null);  // PlayBackground's blurred glow
         button.setBackgroundTintList(null);
         PlayBackground background = new PlayBackground(getResources().getDisplayMetrics().density, primary, 6, false);
         button.setBackground(background);
-        int side = Math.round(background.inset() + background.lean(dp(52))) + dp(14);
+        int side = Math.round(background.inset() + background.lean(dp(heightDp))) + dp(heightDp >= 52 ? 14 : 8);
         button.setPadding(side, 0, side, 0);
         button.setTextColor(primary ? Color.WHITE : 0xFFD1D1D6);
         button.setElevation(0);
@@ -2003,20 +2009,72 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
     }
 
     private void offerCarMod() {
-        withStorageAccess(() -> new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle(tr(R.string.car_mod_install)).setMessage(tr(R.string.car_mod_offer))
-                .setPositiveButton(tr(R.string.car_mod_download), (dialog, which) -> {
-                    if (hasRoomForCarMod(true)) {
-                        startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
-                    }
-                })
-                .setNegativeButton(tr(R.string.car_mod_have_file), (dialog, which) -> {
-                    if (hasRoomForCarMod(false)) {
-                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_CAR_MOD_FILE);
-                    }
-                })
-                .setNeutralButton(tr(R.string.car_pack_folder), (dialog, which) -> selectCarPack()).show());
+        withStorageAccess(this::showCarModOffer);
+    }
+
+    // The look of the name dialog (editPlayerName). The system's own puts the three buttons against each other.
+    private void showCarModOffer() {
+        LinearLayout box = ui.column();
+        box.setBackground(new NeonShapes.FadedBorderCard(0xF2141418, dp(16), getResources().getDisplayMetrics().density));
+        box.setPadding(dp(52), dp(22), dp(52), dp(18));  // clear of its slanted sides
+        box.addView(ui.text(tr(R.string.car_mod_install), 20, Menu.PRIMARY, true));
+        TextView offer = ui.text(tr(R.string.car_mod_offer), 13.5f, 0xFFB4B4BC, false);
+        offer.setLineSpacing(0, 1.12f);
+        offer.setPadding(0, dp(8), 0, dp(16));
+        box.addView(offer);
+
+        MaterialButton folder = dialogButton(tr(R.string.car_pack_folder), false, 13, 42, 88);
+        MaterialButton file = dialogButton(tr(R.string.car_mod_have_file), false, 13, 42, 88);
+        MaterialButton download = dialogButton(tr(R.string.car_mod_download), true, 13, 42, 88);
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.END);
+        for (MaterialButton button : new MaterialButton[] {folder, file, download}) {
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42));
+            if (button != folder) params.setMarginStart(dp(12));
+            buttons.addView(button, params);
+        }
+        int width = Math.min(dp(600), getResources().getDisplayMetrics().widthPixels - dp(32));
+        buttons.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        if (buttons.getMeasuredWidth() > width - box.getPaddingLeft() - box.getPaddingRight()) {
+            // Large system text or a small screen: one under the other.
+            buttons.setOrientation(LinearLayout.VERTICAL);
+            for (MaterialButton button : new MaterialButton[] {file, download}) {
+                LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+                params.setMarginStart(0);
+                params.topMargin = dp(10);
+            }
+        }
+        box.addView(buttons);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setView(scroll).create();
+        folder.setOnClickListener(v -> {
+            dialog.dismiss();
+            selectCarPack();
+        });
+        file.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (hasRoomForCarMod(false)) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_CAR_MOD_FILE);
+            }
+        });
+        download.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (hasRoomForCarMod(true)) {
+                startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
+            }
+        });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
     }
 
     private boolean hasRoomForCarMod(boolean download) {
