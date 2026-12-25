@@ -177,7 +177,7 @@ public final class MainActivity extends AppCompatActivity {
         Intent game = new Intent(this, GameActivity.class);
         String[] extra = intent.getStringArrayExtra("fh2.args");
         if (extra != null) game.putExtra("fh2.args", extra);
-        String resolution = intent.getStringExtra("fh2.resolucao");  // 480p, 720p or native, for this run only
+        String resolution = intent.getStringExtra("fh2.resolucao");  // a percentage, 480p, 720p or native, this run only
         if (resolution != null) game.putExtra("fh2.resolucao", resolution);
         if (intent.getBooleanExtra("fh2.uso", false)) game.putExtra("fh2.uso", true);  // the usage overlay, this run
         startActivity(game);
@@ -1261,7 +1261,10 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout stretchRow() {
         stretchRowView = ui.toggleRow(tr(R.string.stretch_to_the_whole_screen),
                 tr(R.string.off_the_xbox_360_s_16),
-                GameOptions.stretch(this), v -> GameOptions.stretch(this, v));
+                GameOptions.stretch(this), v -> {
+                    GameOptions.stretch(this, v);
+                    if (displayResolutionRefresh != null) displayResolutionRefresh.run();
+                });
         Menu.setRowEnabled(stretchRowView, !GameOptions.stretchLegacy(this));
         return stretchRowView;
     }
@@ -1271,6 +1274,7 @@ public final class MainActivity extends AppCompatActivity {
                 GameOptions.stretchLegacy(this), v -> {
                     GameOptions.stretchLegacy(this, v);
                     if (stretchRowView != null) Menu.setRowEnabled(stretchRowView, !v);
+                    if (displayResolutionRefresh != null) displayResolutionRefresh.run();
                 });
     }
 
@@ -1324,27 +1328,47 @@ public final class MainActivity extends AppCompatActivity {
                                 v -> GameOptions.flag(this, GameOptions.SHOW_USAGE, v))));
     }
 
-    // Display resolution: 480p and 720p only when the screen is bigger than them, plus the native one.
+    // Display resolution: a percentage of the screen's, with the size it really becomes (GameActivity.layoutSurface).
+    private Runnable displayResolutionRefresh;
+
     private LinearLayout resolutionRow() {
         DisplayMetrics metrics = new DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(metrics);
         int longSide = Math.max(metrics.widthPixels, metrics.heightPixels);
         int shortSide = Math.min(metrics.widthPixels, metrics.heightPixels);
-        List<String> labels = new ArrayList<>();
-        List<String> values = new ArrayList<>();
-        if (shortSide > 480) {
-            labels.add("480p");
-            values.add(GameOptions.RES_480P);
-        }
-        if (shortSide > 720) {
-            labels.add("720p");
-            values.add(GameOptions.RES_720P);
-        }
-        labels.add(tr(R.string.native_resolution));
-        values.add(GameOptions.RES_NATIVE);
-        return ui.choiceRow(GameOptions.RESOLUTION, tr(R.string.resolution),
-                tr(R.string.size_of_the_final_image_on, longSide, shortSide),
-                labels.toArray(new String[0]), values.toArray(new String[0]));
+        LinearLayout box = ui.column();
+        LinearLayout readout = new LinearLayout(this);
+        readout.setOrientation(LinearLayout.HORIZONTAL);
+        readout.setGravity(Gravity.BOTTOM);
+        TextView percent = ui.text("", 22, Menu.PRIMARY, true);
+        TextView size = ui.text("", 13, Menu.SECONDARY, false);
+        size.setPadding(dp(10), 0, 0, dp(3));
+        readout.addView(percent);
+        readout.addView(size);
+        box.addView(readout);
+        Slider slider = ui.slider(GameOptions.DISPLAY_SCALE_MIN, 100, 1,
+                GameOptions.displayScalePercent(GameOptions.get(this, GameOptions.RESOLUTION), shortSide));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(2);
+        box.addView(slider, lp);
+        Runnable show = () -> {
+            int value = GameOptions.displayScalePercent(GameOptions.get(this, GameOptions.RESOLUTION), shortSide);
+            int[] view = GameOptions.viewSize(longSide, shortSide,
+                    GameOptions.stretch(this) || GameOptions.stretchLegacy(this));
+            int[] buffer = GameOptions.bufferSize(value, view[0], view[1]);
+            percent.setText(value + " %");
+            size.setText(buffer[0] + "×" + buffer[1]
+                    + (value >= 100 ? " · " + tr(R.string.native_resolution) : ""));
+        };
+        slider.addOnChangeListener((s, value, fromUser) -> {
+            if (!fromUser) return;
+            GameOptions.set(this, GameOptions.RESOLUTION, String.valueOf(Math.round(value)));
+            show.run();
+        });
+        show.run();
+        displayResolutionRefresh = show;  // the stretch switches change the size
+        return ui.stackedRow(tr(R.string.resolution), tr(R.string.size_of_the_final_image_on, longSide, shortSide), box);
     }
 
     private ScrollView performancePage() {

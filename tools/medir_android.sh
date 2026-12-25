@@ -48,7 +48,7 @@ ARGS=("--fh2_teste_botoes=$ROTEIRO" "$@")
 # am splits --esa on commas (the button script separates its steps with ';' for that reason); the single
 # quotes keep the phone's shell away from the ';'.
 JUNTOS=$(IFS=,; echo "${ARGS[*]}")
-# RESOLUCAO=480p|720p|native overrides the display resolution for this run.
+# RESOLUCAO=25..100 (% of the screen)|480p|720p|native overrides the display resolution for this run.
 EXTRA_RES=${RESOLUCAO:+--es fh2.resolucao $RESOLUCAO}
 # USO=1 shows the FPS and the GPU/CPU/RAM use on screen for this run.
 [ "${USO:-0}" = 1 ] && EXTRA_RES="$EXTRA_RES --ez fh2.uso true"

@@ -449,8 +449,8 @@ public final class GameActivity extends SDLActivity
      * Display size and aspect, as NFSMW-Recompiled-Mobile does (GameActivity.ajustarSuperficie):
      *  - the view is the screen rectangle the game takes: the largest 16:9 that fits, centred on black, or the
      *    whole screen when stretched;
-     *  - the buffer is the pixels presented: 720x480, 1280x720 or the view's own. Android's compositor scales it to
-     *    the view for free, so 720x480 in a 16:9 view is anamorphic, like the Xbox 360's widescreen 480p.
+     *  - the buffer is the pixels presented: the view's own, or the chosen percentage of them
+     *    (GameOptions.displayScalePercent). Android's compositor scales it to the view for free.
      * The presenter fills the whole buffer (present_letterbox=false, GameOptions.arguments).
      *
      * SDL adds its surface with WRAP_CONTENT, and a SurfaceView with setFixedSize in WRAP_CONTENT measures as its
@@ -462,15 +462,29 @@ public final class GameActivity extends SDLActivity
         }
         mLayout.setBackgroundColor(Color.BLACK);
         String resolution = getIntent() != null ? getIntent().getStringExtra("fh2.resolucao") : null;
-        int[] buffer = GameOptions.bufferSize(resolution != null ? resolution
-                                                                 : GameOptions.get(this, GameOptions.RESOLUTION));
-        if (buffer[0] > 0) {
-            mSurface.getHolder().setFixedSize(buffer[0], buffer[1]);
-        } else {
-            mSurface.getHolder().setSizeFromLayout();
-        }
+        if (resolution == null) resolution = GameOptions.get(this, GameOptions.RESOLUTION);
+        android.util.DisplayMetrics screen = new android.util.DisplayMetrics();
+        getWindowManager().getDefaultDisplay().getRealMetrics(screen);
+        int longSide = Math.max(screen.widthPixels, screen.heightPixels);
+        int shortSide = Math.min(screen.widthPixels, screen.heightPixels);
+        displayScale = GameOptions.displayScalePercent(resolution, shortSide);
+        // From the whole screen, so the surface is not first created at the native size; resizeSurface corrects it.
+        int[] view = GameOptions.viewSize(longSide, shortSide, stretched || stretchedLegacy);
+        setBufferFor(view[0], view[1]);
         // The real room Android leaves (camera cutout, system bars) is only known at layout, and may change.
         mLayout.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> resizeSurface(r - l, b - t));
+    }
+
+    private int displayScale = 100;
+
+    private void setBufferFor(int viewWidth, int viewHeight) {
+        if (displayScale >= 100) {
+            mSurface.getHolder().setSizeFromLayout();
+            return;
+        }
+        int[] buffer = GameOptions.bufferSize(displayScale, viewWidth, viewHeight);
+        mSurface.getHolder().setFixedSize(buffer[0], buffer[1]);  // nothing when it is the size it has
+        Log.i(TAG, "Superfície: imagem " + buffer[0] + "x" + buffer[1] + " (" + displayScale + " %)");
     }
 
     private int lastWidth = -1;
@@ -488,19 +502,16 @@ public final class GameActivity extends SDLActivity
         lastStretched = stretched;
         lastStretchedLegacy = stretchedLegacy;
         boolean fill = stretched || stretchedLegacy;
-        int w = width;
-        int h = height;
-        if (!fill) {
-            if (width * 9 > height * 16) {
-                w = height * 16 / 9;
-            } else {
-                h = width * 9 / 16;
-            }
-        }
+        int[] view = GameOptions.viewSize(width, height, fill);
+        int w = view[0];
+        int h = view[1];
         android.widget.RelativeLayout.LayoutParams lp = new android.widget.RelativeLayout.LayoutParams(w, h);
         lp.addRule(android.widget.RelativeLayout.CENTER_IN_PARENT);
         // A layout change made from its own listener only applies on the next pass: post it.
-        mLayout.post(() -> mSurface.setLayoutParams(lp));
+        mLayout.post(() -> {
+            mSurface.setLayoutParams(lp);
+            setBufferFor(w, h);
+        });
         Log.i(TAG, "Superfície: vista " + w + "x" + h
                 + (stretchedLegacy ? " (esticada, antiga)" : stretched ? " (esticada)" : " (16:9)"));
         // Stretched, the game draws its world with the view's aspect into the 16:9 image, so it is not distorted.

@@ -23,7 +23,7 @@ final class GameOptions {
     private static final String PREFS = "fh2_game";
 
     // Display
-    static final String RESOLUTION = "resolution";          // "480p", "720p", "native": size of the presented buffer
+    static final String RESOLUTION = "resolution";          // size of the presented buffer, % of the screen's (displayScalePercent)
     static final String SHOW_FPS = "show_fps";
     static final String SHOW_USAGE = "show_usage";            // GPU, CPU and RAM use under the FPS (UsageMonitor)
     static final String PRESENT_MODE = "present_mode";        // "fifo" (vsync) or "mailbox"
@@ -285,11 +285,38 @@ final class GameOptions {
         context.getSharedPreferences("fh2_controls", Context.MODE_PRIVATE).edit().putFloat("arrow_lock", value).apply();
     }
 
-    /** Width x height of the presented buffer, or {0, 0} for the view's own size. */
-    static int[] bufferSize(String resolution) {
-        if (RES_480P.equals(resolution)) return new int[] {720, 480};
-        if (RES_720P.equals(resolution)) return new int[] {1280, 720};
-        return new int[] {0, 0};
+    static final int DISPLAY_SCALE_MIN = 25;
+
+    /**
+     * The display resolution as a percentage of the screen's, DISPLAY_SCALE_MIN to 100 (the native one). It was
+     * once a choice of "480p", "720p" or "native", still accepted: the percentage with that many lines.
+     */
+    static int displayScalePercent(String resolution, int screenShortSide) {
+        int percent;
+        if (RES_480P.equals(resolution) || RES_720P.equals(resolution)) {
+            int lines = RES_480P.equals(resolution) ? 480 : 720;
+            percent = Math.round(lines * 100f / Math.max(1, screenShortSide));
+        } else {
+            try {
+                percent = Integer.parseInt(resolution.trim());
+            } catch (NumberFormatException e) {
+                percent = 100;
+            }
+        }
+        return Math.max(DISPLAY_SCALE_MIN, Math.min(100, percent));
+    }
+
+    /** The view the game takes in a screen of this size: all of it, or the largest 16:9 that fits. */
+    static int[] viewSize(int width, int height, boolean fill) {
+        if (fill) return new int[] {width, height};
+        return width * 9 > height * 16 ? new int[] {height * 16 / 9, height} : new int[] {width, width * 9 / 16};
+    }
+
+    /** Width x height of the presented buffer for a view of this size, in even numbers below 100 %. */
+    static int[] bufferSize(int percent, int viewWidth, int viewHeight) {
+        if (percent >= 100) return new int[] {viewWidth, viewHeight};
+        return new int[] {Math.max(2, Math.round(viewWidth * percent / 200f) * 2),
+                Math.max(2, Math.round(viewHeight * percent / 200f) * 2)};
     }
 
     /** The typed render scale, 1 to 100 percent (100 when the stored text is not a number). */
