@@ -340,6 +340,17 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_borrar_entera, true, "FH2",
                     "Native renderer: with persistent MSAA, the attachments a pass clears get their multisample "
                     "image cleared outside the pass first (false = only by the pass's loadOp, stripes on the Adreno)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Every MSAA pass resolved its depth in the pass (a full-size D24S8 write), but the game copies the depth target only
+// about 4 times a frame against ~14 MSAA passes (S23, 2026-12-24: MSAA 4x costs ~10 of 26.8 ms of GPU). With this the
+// pass leaves the depth in its multisample image, which is stored anyway, and the first reader of the 1x image
+// resolves it. The passes the previous frame saw read keep the in-pass resolve; a wrong guess costs one small pass,
+// never the image.
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_prof_perezosa, false, "FH2",
+                    "Native renderer: with persistent MSAA, a pass resolves its depth only if something reads it "
+                    "(false = every MSAA pass resolves it)");
+REXCVAR_DEFINE_INT32(fh2_nativo_msaa_prof_perezosa_alternar_s, 0, "FH2",
+                     "Test: alternate fh2_nativo_msaa_prof_perezosa every this many seconds, logged ('MSAA "
+                     "profundidad A/B'); 0 = use the cvar");
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_a2c, false, "FH2",
                     "Native renderer: with MSAA, foliage, fences and crowd use real alpha to coverage instead of the "
                     "alpha test (softer edges, but grainy bushes on phones)")
@@ -1308,6 +1319,10 @@ REXCVAR_DEFINE_INT32(fh2_nativo_diag_vs_fetch, -1, "FH2",
                      "Debug: for draws with this vertex shader, log its samplers and the draw's texture fetch constants");
 REXCVAR_DEFINE_INT32(fh2_nativo_diag_ps, -1, "FH2",
                      "Debug: log where the native renderer's Dibujar leaves for this pixel shader number (-1 = off)");
+#endif
+
+#if defined(FH2_RECOMP)
+extern std::atomic<int64_t> g_fh2_nativo_gpu_ns;  // nfsmw_nativo_destinos.cpp: GPU time so far, -1 without timestamps
 #endif
 
 namespace nfsmw::guardia30 {
@@ -6992,6 +7007,130 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return true;
   }
 
+#if defined(FH2_RECOMP)
+  // fh2_nativo_msaa_prof_perezosa, see ImagenNativa::ms_sin_resolver.
+  void ResolverProfundidadPendiente(VkImage vk) override {
+    for (ImagenNativa* img : ms_profundidades_) {
+      if (img->imagen == vk) {
+        AnotarLecturaProfundidad(*img);
+        ResolverProfundidad(*img);
+        return;
+      }
+    }
+  }
+  void OlvidarProfundidadPendiente(const ImagenNativa* imagen) override {
+    ms_profundidades_.erase(std::remove(ms_profundidades_.begin(), ms_profundidades_.end(), imagen),
+                            ms_profundidades_.end());
+  }
+
+  // The 1x depth is being read after its last MSAA pass: that pass should resolve it next frame.
+  static void AnotarLecturaProfundidad(ImagenNativa& img) {
+    if (img.ms_orden) {
+      img.ms_leidas |= uint64_t(1) << std::min(img.ms_orden - 1, 63u);
+    }
+  }
+
+  // A pass with nothing in it, only to resolve the multisample depth into the target's image: the same render pass
+  // and the same resolve the MSAA passes use.
+  void ResolverProfundidad(ImagenNativa& img) {
+    if (!img.ms_sin_resolver) {
+      return;
+    }
+    img.ms_sin_resolver = false;
+    TerminarPase();  // a pass cannot be opened inside another
+    const VkCommandBuffer cmd = contexto_->ComandosTrabajo();
+    const uint32_t formatos[5] = {0, 0, 0, 0, uint32_t(img.formato)};
+    const VkRenderPass pase = cmd ? PaseDe(formatos, kCargaLeer, img.ms_muestras) : VK_NULL_HANDLE;
+    std::array<VkImageView, 5> vistas{};
+    std::array<VkImageView, 5> vistas_ms{};
+    vistas[4] = img.vista;
+    vistas_ms[4] = img.ms_vista;
+    const VkFramebuffer framebuffer =
+        pase ? FramebufferDe(pase, vistas, img.ancho, img.alto, vistas_ms) : VK_NULL_HANDLE;
+    if (framebuffer == VK_NULL_HANDLE) {
+      if (++ms_prof_fallos_ <= 8) {
+        REXLOG_WARN("[fh2 nativo] MSAA: no se pudo resolver la profundidad {}x{} pendiente", img.ancho, img.alto);
+      }
+      return;
+    }
+    VkRenderPassBeginInfo inicio{};
+    inicio.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    inicio.renderPass = pase;
+    inicio.framebuffer = framebuffer;
+    inicio.renderArea.extent = {img.ancho, img.alto};
+    dfn_.vkCmdBeginRenderPass(cmd, &inicio, VK_SUBPASS_CONTENTS_INLINE);
+    dfn_.vkCmdEndRenderPass(cmd);
+    // The reader's own barrier may already be recorded.
+    VkMemoryBarrier barrera{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrera.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    barrera.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    dfn_.vkCmdPipelineBarrier(cmd,
+                              VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                              VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrera, 0, nullptr, 0, nullptr);
+    ++ms_prof_aparte_;
+  }
+
+  // Whether the MSAA pass about to open over img (its depth target) may leave its depth unresolved.
+  bool DejarProfundidadSinResolver(ImagenNativa& img, uint32_t ancho, uint32_t alto) {
+    if (img.ms_fotograma != fotograma_) {
+      img.ms_leidas_antes = img.ms_fotograma + 1 == fotograma_ ? img.ms_leidas : 0;
+      img.ms_leidas = 0;
+      img.ms_orden = 0;
+      img.ms_fotograma = fotograma_;
+    }
+    const uint32_t bit = std::min(img.ms_orden++, 63u);
+    if (std::find(ms_profundidades_.begin(), ms_profundidades_.end(), &img) == ms_profundidades_.end()) {
+      ms_profundidades_.push_back(&img);
+    }
+    // A pass smaller than the depth image resolves only its part: keep the usual path there.
+    if (!ProfundidadPerezosa() || !REXCVAR_GET(fh2_nativo_msaa_persistente) || ancho != img.ancho ||
+        alto != img.alto) {
+      return false;
+    }
+    return !((img.ms_leidas_antes >> bit) & 1);
+  }
+
+  // fh2_nativo_msaa_prof_perezosa, or its A/B test. Decided once per frame.
+  bool ProfundidadPerezosa() {
+    if (ms_prof_fotograma_ == fotograma_) {
+      return ms_prof_perezosa_;
+    }
+    ms_prof_fotograma_ = fotograma_;
+    const int32_t periodo = REXCVAR_GET(fh2_nativo_msaa_prof_perezosa_alternar_s);
+    if (periodo <= 0) {
+      ms_prof_perezosa_ = REXCVAR_GET(fh2_nativo_msaa_prof_perezosa);
+      return ms_prof_perezosa_;
+    }
+    using Reloj = std::chrono::steady_clock;
+    const Reloj::time_point ahora = Reloj::now();
+    if (ms_prof_ventana_ < 0 || ahora - ms_prof_desde_ >= std::chrono::seconds(periodo)) {
+      const int64_t gpu = g_fh2_nativo_gpu_ns.load(std::memory_order_relaxed);
+      if (ms_prof_ventana_ >= 0) {
+        const double s = std::chrono::duration<double>(ahora - ms_prof_desde_).count();
+        const double n = double(std::max<uint64_t>(1, fotograma_ - ms_prof_fotograma_desde_));
+        REXLOG_INFO("[fh2 nativo] MSAA profundidad A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
+                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} sin resolver la profundidad, {:.1f} "
+                    "resueltas aparte, {} fallos",
+                    ms_prof_ventana_, ms_prof_perezosa_ ? "SOLO SI SE LEE" : "siempre", s, n / s,
+                    gpu > 0 ? double(gpu - ms_prof_gpu_desde_) / 1e6 / n : 0.0,
+                    double(dibujados_ - ms_prof_dibujos_desde_) / n, double(msaa_pases_ - ms_prof_pases_desde_) / n,
+                    double(ms_prof_sin_ - ms_prof_sin_desde_) / n, double(ms_prof_aparte_ - ms_prof_aparte_desde_) / n,
+                    ms_prof_fallos_);
+      }
+      ++ms_prof_ventana_;
+      ms_prof_desde_ = ahora;
+      ms_prof_fotograma_desde_ = fotograma_;
+      ms_prof_gpu_desde_ = gpu;
+      ms_prof_dibujos_desde_ = dibujados_;
+      ms_prof_pases_desde_ = msaa_pases_;
+      ms_prof_sin_desde_ = ms_prof_sin_;
+      ms_prof_aparte_desde_ = ms_prof_aparte_;
+      ms_prof_perezosa_ = ms_prof_ventana_ % 2 == 1;
+    }
+    return ms_prof_perezosa_;
+  }
+#endif
+
   // nfsmw_nativo_borrar_area_util. Clears only the `area` rectangle of a color image with a
   // loadOp = CLEAR pass: what NVK does internally for vkCmdClearColorImage (nvk_cmd_clear.c), over that
   // rectangle. What lies outside is not touched (Vulkan only loads and stores the renderArea).
@@ -12518,6 +12657,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     img.ms_muestras = 0;
     img.ms_valida = false;
+    img.ms_sin_resolver = false;
+    OlvidarProfundidadPendiente(&img);
   }
 #endif
 
@@ -12664,8 +12805,13 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         REXCVAR_GET(fh2_nativo_msaa_borrar_entera)) {
       BorrarMsEnteras(imagenes, mascara_borrar, valores_borrar);
     }
+    // fh2_nativo_msaa_prof_perezosa: may this pass leave its depth only in the multisample image?
+    const bool prof_perezosa =
+        muestras >= 2 && imagenes[4] && DejarProfundidadSinResolver(*imagenes[4], ancho, alto);
     muestras_pase_ = muestras;
-    VkRenderPass pase = PaseDe(formatos, modo_base | (mascara_borrar << 4), muestras);
+    VkRenderPass pase = PaseDe(formatos,
+                               modo_base | (mascara_borrar << 4) | (prof_perezosa ? kCargaSinResolverProfundidad : 0),
+                               muestras);
     if (!pase && muestras >= 2) {
       // The multisample pass failed (no render pass 2, no depth resolve): latch MSAA off for the session
       // and open 1x in the same call. The next draws already want 1x (the latch), so this reopens once.
@@ -12685,6 +12831,18 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       return Rechazar(42, "no se pudo crear el render pass");
     }
 #if defined(FH2_RECOMP)
+    // An earlier pass left its depth unresolved. A pass that continues in 1x reads the 1x image, and one that resolves
+    // only part of it needs the rest there; one that covers it whole replaces it.
+    if (imagenes[4] && muestras < 2 && !(mascara_borrar & (1u << 4))) {
+      AnotarLecturaProfundidad(*imagenes[4]);
+    }
+    if (imagenes[4] && imagenes[4]->ms_sin_resolver &&
+        (muestras < 2 || ancho != imagenes[4]->ancho || alto != imagenes[4]->alto)) {
+      ResolverProfundidad(*imagenes[4]);
+    }
+    if (muestras >= 2 && prof_perezosa) {
+      vistas[4] = VK_NULL_HANDLE;  // the pass has no depth resolve attachment
+    }
     const VkFramebuffer framebuffer = FramebufferDe(pase, vistas, ancho, alto, vistas_ms);
 #else
     const VkFramebuffer framebuffer = FramebufferDe(pase, vistas, ancho, alto);
@@ -12829,6 +12987,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         imagenes[i]->ms_valida = muestras >= 2 && REXCVAR_GET(fh2_nativo_msaa_persistente);
       }
     }
+    if (imagenes[4]) {
+      imagenes[4]->ms_sin_resolver = muestras >= 2 && prof_perezosa;
+      ms_prof_sin_ += imagenes[4]->ms_sin_resolver ? 1 : 0;
+    }
 #endif
     if (cronometrar_) {
       etapas_ns_[11] += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -12894,6 +13056,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // ZCULL: three load modes. kCargaBorrar is needed to clear the depth of images created without
   // TRANSFER_DST, the only ones eligible for a ZCULL plane.
   enum : uint32_t { kCargaLeer = 0, kCargaIgnorar = 1, kCargaBorrar = 2 };
+  // Flag of the load mode (bits 4-8 are the attachments cleared): an MSAA pass without the depth resolve
+  // (fh2_nativo_msaa_prof_perezosa). Compatible with the usual one: resolve attachments do not count for that in a
+  // render pass of one subpass, so the pipelines are the same.
+  enum : uint32_t { kCargaSinResolverProfundidad = 1u << 12 };
 
   VkRenderPass PaseDe(const uint32_t formatos[5], uint32_t modo_carga = kCargaLeer
 #if defined(FH2_RECOMP)
@@ -13120,7 +13286,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       } else {
         profundidad = {n, VK_IMAGE_LAYOUT_GENERAL};
 #if defined(FH2_RECOMP)
-        hay_profundidad_ms = con_ms;
+        hay_profundidad_ms = con_ms && !(modo_carga & kCargaSinResolverProfundidad);
 #endif
       }
       ++n;
@@ -16025,6 +16191,19 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   uint64_t msaa_continuados_ = 0;  // fh2_nativo_msaa_persistente: MSAA passes that load the stored samples
   uint64_t msaa_borrados_enteros_ = 0;  // fh2_nativo_msaa_borrar_entera: multisample images cleared before their pass
   uint64_t msaa_fallos_ = 0;
+  // fh2_nativo_msaa_prof_perezosa
+  std::vector<ImagenNativa*> ms_profundidades_;  // depth targets some MSAA pass has used (a handful)
+  uint64_t ms_prof_sin_ = 0;     // MSAA passes that left their depth unresolved
+  uint64_t ms_prof_aparte_ = 0;  // depths resolved later, in a pass of their own
+  uint64_t ms_prof_fallos_ = 0;
+  uint64_t ms_prof_fotograma_ = UINT64_MAX;
+  bool ms_prof_perezosa_ = false;
+  // Its A/B test: the current window and the totals when it started.
+  int64_t ms_prof_ventana_ = -1;
+  std::chrono::steady_clock::time_point ms_prof_desde_{};
+  uint64_t ms_prof_fotograma_desde_ = 0, ms_prof_dibujos_desde_ = 0, ms_prof_pases_desde_ = 0;
+  uint64_t ms_prof_sin_desde_ = 0, ms_prof_aparte_desde_ = 0;
+  int64_t ms_prof_gpu_desde_ = 0;
 #endif
   uint64_t pase_generacion_ = UINT64_MAX;
   uint32_t pase_ancho_ = 0;

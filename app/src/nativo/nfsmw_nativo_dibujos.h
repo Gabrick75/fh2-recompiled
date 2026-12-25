@@ -122,6 +122,16 @@ struct ImagenNativa {
   // clear was mirrored into it), so a pass that loads the previous content can stay multisampled. A 1x pass on
   // the target clears it.
   bool ms_valida = false;
+  // fh2_nativo_msaa_prof_perezosa (depth targets): the multisample depth is newer than the image above, because the
+  // last MSAA pass skipped the in-pass depth resolve. Whoever reads the image resolves it first
+  // (DibujosVulkan::ResolverProfundidadPendiente).
+  bool ms_sin_resolver = false;
+  // Which MSAA passes of the frame are followed by such a read (bit = order of the pass within the frame, the last
+  // bit for all the later ones): the next frame resolves those in the pass, which is cheaper than an extra pass.
+  uint64_t ms_fotograma = UINT64_MAX;
+  uint64_t ms_leidas = 0;
+  uint64_t ms_leidas_antes = 0;
+  uint32_t ms_orden = 0;
 #endif
 };
 
@@ -379,6 +389,12 @@ class DibujosVulkan {
   // can give a ZCULL plane. Returns false if it could not.
   virtual bool BorrarProfundidadEnPase(VkCommandBuffer comandos, const ImagenNativa& imagen,
                                        float profundidad, uint32_t stencil) = 0;
+  // fh2_nativo_msaa_prof_perezosa. Something outside a pass is about to touch the image `vk`: if it is a depth target
+  // whose multisample content has not been resolved into it, resolve it now. Must come before any copy, sampling or
+  // swap of a render target (ContextoDestinos::Fh2CopiarImagen and the like).
+  virtual void ResolverProfundidadPendiente(VkImage vk) { (void)vk; }
+  // The target is going away: forget it.
+  virtual void OlvidarProfundidadPendiente(const ImagenNativa* imagen) { (void)imagen; }
   // nfsmw_nativo_borrar_area_util. Clears only the `area` rectangle of a color image by opening a pass
   // with loadOp = CLEAR. Returns false if it could not.
   virtual bool BorrarColorEnPase(VkCommandBuffer comandos, const ImagenNativa& imagen, const VkClearColorValue& color,
