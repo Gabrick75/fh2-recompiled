@@ -7109,11 +7109,12 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         const double s = std::chrono::duration<double>(ahora - ms_prof_desde_).count();
         const double n = double(std::max<uint64_t>(1, fotograma_ - ms_prof_fotograma_desde_));
         REXLOG_INFO("[fh2 nativo] MSAA profundidad A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
-                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} sin resolver la profundidad, {:.1f} "
-                    "resueltas aparte, {} fallos",
+                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.1f} sin resolver la profundidad, "
+                    "{:.1f} resueltas aparte, {} fallos",
                     ms_prof_ventana_, ms_prof_perezosa_ ? "SOLO SI SE LEE" : "siempre", s, n / s,
                     gpu > 0 ? double(gpu - ms_prof_gpu_desde_) / 1e6 / n : 0.0,
                     double(dibujados_ - ms_prof_dibujos_desde_) / n, double(msaa_pases_ - ms_prof_pases_desde_) / n,
+                    double(msaa_sin_borrado_ - ms_prof_1x_desde_) / n,
                     double(ms_prof_sin_ - ms_prof_sin_desde_) / n, double(ms_prof_aparte_ - ms_prof_aparte_desde_) / n,
                     ms_prof_fallos_);
       }
@@ -7123,6 +7124,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       ms_prof_gpu_desde_ = gpu;
       ms_prof_dibujos_desde_ = dibujados_;
       ms_prof_pases_desde_ = msaa_pases_;
+      ms_prof_1x_desde_ = msaa_sin_borrado_;
       ms_prof_sin_desde_ = ms_prof_sin_;
       ms_prof_aparte_desde_ = ms_prof_aparte_;
       ms_prof_perezosa_ = ms_prof_ventana_ % 2 == 1;
@@ -16201,7 +16203,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // Its A/B test: the current window and the totals when it started.
   int64_t ms_prof_ventana_ = -1;
   std::chrono::steady_clock::time_point ms_prof_desde_{};
-  uint64_t ms_prof_fotograma_desde_ = 0, ms_prof_dibujos_desde_ = 0, ms_prof_pases_desde_ = 0;
+  uint64_t ms_prof_fotograma_desde_ = 0, ms_prof_dibujos_desde_ = 0, ms_prof_pases_desde_ = 0, ms_prof_1x_desde_ = 0;
   uint64_t ms_prof_sin_desde_ = 0, ms_prof_aparte_desde_ = 0;
   int64_t ms_prof_gpu_desde_ = 0;
 #endif
