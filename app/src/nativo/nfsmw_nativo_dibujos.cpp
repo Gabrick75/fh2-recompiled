@@ -358,7 +358,7 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_perezoso, true, "FH2",
 // The targets of the scene are 1280x1280 (their height comes from the pitch) and the game draws and resolves 720 rows.
 // The 1x passes already open only the rows in use (nfsmw_nativo_pase_area_util); the MSAA ones opened the whole image.
 // Vulkan loads, stores and resolves only the renderArea and keeps the rest, so the same rows are enough for them.
-REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_area_util, false, "FH2",
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_area_util, true, "FH2",
                     "Native renderer: the MSAA passes open only the rows the game uses, as the 1x ones do "
                     "(false = the whole image)");
 REXCVAR_DEFINE_INT32(fh2_nativo_msaa_area_util_alternar_s, 0, "FH2",
