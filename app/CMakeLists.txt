@@ -32,7 +32,7 @@ set(FH2_SOURCES
     src/fh2_copias.cpp
     # Grass, objects, reflections, shadows and crowd from 0.25x to 4x (cvars fh2_mundo_*): TrackSettings.xml rewritten.
     src/fh2_mundo.cpp
-    # Endless credits and every car for sale (cvar fh2_hack).
+    # Endless credits (cvar fh2_hack).
     src/fh2_hack.cpp
     # The main view's aspect ratio (sub_823F2290): call-site log and a test factor (cvars fh2_tela_*).
     src/fh2_tela.cpp

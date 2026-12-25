@@ -127,7 +127,7 @@ final class GameOptions {
     static final String APP_LANGUAGE = "app_language";    // "" (the system's), "pt", "en" or "es" (AppLanguage)
     // Game files
     static final String GAME_ISO = "game_iso";            // path of the disc image read in place; "" = the folder
-    static final String HACK = "hack";  // fh2_hack: endless credits and every car for sale, off by default
+    static final String HACK = "hack";  // fh2_hack: endless credits, off by default
     // Home screen
     static final String GAMERTAG = "gamertag";  // user_gamertag: the name the game shows (cleanGamertag)
     static final String HOME_VIDEO_SOUND = "home_video_sound";  // the home screen video with sound, off by default

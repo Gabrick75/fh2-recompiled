@@ -1963,7 +1963,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.group(exportSave, importSave),
                 ui.footer(tr(R.string.export_copies_your_progress_profile_and, GAME_FOLDER_NAME)),
                 ui.header(tr(R.string.hack)),
-                ui.group(ui.toggleRow(tr(R.string.hack_money_and_cars), tr(R.string.hack_description),
+                ui.group(ui.toggleRow(tr(R.string.hack_money), tr(R.string.hack_description),
                         GameOptions.flag(this, GameOptions.HACK),
                         v -> GameOptions.flag(this, GameOptions.HACK, v))),
                 ui.footer(tr(R.string.hack_footer)));

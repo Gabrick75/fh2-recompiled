@@ -385,7 +385,7 @@
     <string name="old_stretch">Old screen stretch</string>
     <string name="old_stretch_description">The image stretched to the whole screen as before 0.4.5: distorted, but the minimap and speedometer always show, also on screens narrower than 16:9 (foldables, tablets). Turns off the option above while on.</string>
     <string name="hack" formatted="false">Hack</string>
-    <string name="hack_money_and_cars" formatted="false">Infinite money and all cars</string>
-    <string name="hack_description" formatted="false">Your credits stay at 999,999,999, whatever you spend, and the showroom sells every car, barn finds and event prizes included. Applies the next time the game starts.</string>
-    <string name="hack_footer" formatted="false">The money goes into your save: turning this off keeps it, and so do the cars you bought. To be able to go back, export the save before turning it on.</string>
+    <string name="hack_money" formatted="false">Infinite money</string>
+    <string name="hack_description" formatted="false">Your credits stay at 999,999,999, whatever you spend. Applies the next time the game starts.</string>
+    <string name="hack_footer" formatted="false">The money goes into your save: turning this off keeps it. To be able to go back, export the save before turning it on.</string>
 </resources>
