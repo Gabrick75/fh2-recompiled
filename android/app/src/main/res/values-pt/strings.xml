@@ -382,4 +382,8 @@
     <string name="frame_gen_beta">Beta: ainda em testes. Luzes dos carros no drift e bordas em movimento rápido podem mostrar borrões ou fantasmas.</string>
     <string name="old_stretch">Esticamento antigo da tela</string>
     <string name="old_stretch_description">A imagem esticada na tela inteira como antes da 0.4.5: distorcida, mas o mapa e o velocímetro sempre aparecem, inclusive em telas mais estreitas que 16:9 (dobráveis, tablets). Enquanto ligado, desativa a opção acima.</string>
+    <string name="hack" formatted="false">Hack</string>
+    <string name="hack_money_and_cars" formatted="false">Dinheiro infinito e todos os carros</string>
+    <string name="hack_description" formatted="false">Seus créditos ficam em 999.999.999, não importa quanto você gaste, e a concessionária vende todos os carros, incluindo os achados de celeiro e os prêmios de eventos. Vale a partir da próxima vez que o jogo abrir.</string>
+    <string name="hack_footer" formatted="false">O dinheiro vai para o seu save: ao desligar, ele e os carros comprados continuam lá. Para poder voltar atrás, exporte o save antes de ligar.</string>
 </resources>

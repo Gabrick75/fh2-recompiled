@@ -127,6 +127,7 @@ final class GameOptions {
     static final String APP_LANGUAGE = "app_language";    // "" (the system's), "pt", "en" or "es" (AppLanguage)
     // Game files
     static final String GAME_ISO = "game_iso";            // path of the disc image read in place; "" = the folder
+    static final String HACK = "hack";  // fh2_hack: endless credits and every car for sale, off by default
     // Home screen
     static final String GAMERTAG = "gamertag";  // user_gamertag: the name the game shows (cleanGamertag)
     static final String HOME_VIDEO_SOUND = "home_video_sound";  // the home screen video with sound, off by default
@@ -600,6 +601,7 @@ final class GameOptions {
         GpuDrivers.arguments(context, args);  // the chosen Vulkan driver, or the system's
         // The FPS limit is the guest vblank rate (fpsLimit).
         args.add("--video_mode_refresh_rate=" + vblankRate(context));
+        args.add("--fh2_hack=" + flag(context, HACK));
         args.add("--fh2_ritmo_passos=" + flag(context, STEP_PACING));
         // The game's EnvMapFrequencyScale capped (fh2_desempenho.cpp): the whole cube over 3 frames instead of every frame.
         args.add("--fh2_reflexo_faces=" + (flag(context, REFLECTION_STAGGER) ? 2 : 6));
