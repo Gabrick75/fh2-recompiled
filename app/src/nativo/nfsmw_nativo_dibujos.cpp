@@ -344,8 +344,8 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_borrar_entera, true, "FH2",
 // about 4 times a frame against ~14 MSAA passes (S23, 2026-12-24: MSAA 4x costs ~10 of 26.8 ms of GPU). With this the
 // pass leaves the depth in its multisample image, which is stored anyway, and the first reader of the 1x image
 // resolves it. The passes the previous frame saw read keep the in-pass resolve; a wrong guess costs one small pass,
-// never the image.
-REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_prof_perezosa, false, "FH2",
+// never the image. S23 A/B in one run (3 s windows, 43 pairs, 615 MHz): -9 % of GPU time, +8.7 % fps.
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_prof_perezosa, true, "FH2",
                     "Native renderer: with persistent MSAA, a pass resolves its depth only if something reads it "
                     "(false = every MSAA pass resolves it)");
 REXCVAR_DEFINE_INT32(fh2_nativo_msaa_prof_perezosa_alternar_s, 0, "FH2",
