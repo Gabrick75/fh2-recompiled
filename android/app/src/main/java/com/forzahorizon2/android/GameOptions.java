@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -128,6 +129,8 @@ final class GameOptions {
     // Game files
     static final String GAME_ISO = "game_iso";            // path of the disc image read in place; "" = the folder
     static final String HACK = "hack";  // fh2_hack: endless credits, off by default
+    static final String CAR_PACK = "car_pack";  // a car mod's files over the game's (fh2_carros_pasta), off by default
+    static final String CAR_PACK_FOLDER = "car_pack_folder";  // path of the mod's folder, read in place; "" = none
     // Home screen
     static final String GAMERTAG = "gamertag";  // user_gamertag: the name the game shows (cleanGamertag)
     static final String HOME_VIDEO_SOUND = "home_video_sound";  // the home screen video with sound, off by default
@@ -178,6 +181,7 @@ final class GameOptions {
             case VIBRATION_MODE: return "both";
             case GAME_LANGUAGE: return systemGameLanguage();
             case GAME_ISO: return "";
+            case CAR_PACK_FOLDER: return "";
             case GAMERTAG: return "Player";
             case APP_LANGUAGE: return "";  // the system's: Android picks from the phone's languages
             default: throw new IllegalArgumentException(key);
@@ -602,6 +606,13 @@ final class GameOptions {
         // The FPS limit is the guest vblank rate (fpsLimit).
         args.add("--video_mode_refresh_rate=" + vblankRate(context));
         args.add("--fh2_hack=" + flag(context, HACK));
+        // Only with a folder: the cvar parser aborts on an empty value.
+        String cars = get(context, CAR_PACK_FOLDER);
+        if (flag(context, CAR_PACK) && !cars.isEmpty()) {
+            args.add("--fh2_carros_pasta=" + cars);
+            File database = CarPack.repairedDatabase(context);
+            if (database != null) args.add("--fh2_carros_banco=" + database.getAbsolutePath());
+        }
         args.add("--fh2_ritmo_passos=" + flag(context, STEP_PACING));
         // The game's EnvMapFrequencyScale capped (fh2_desempenho.cpp): the whole cube over 3 frames instead of every frame.
         args.add("--fh2_reflexo_faces=" + (flag(context, REFLECTION_STAGGER) ? 2 : 6));

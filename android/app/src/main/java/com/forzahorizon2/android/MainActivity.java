@@ -71,6 +71,7 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST_DRIVER_ZIP = 45;
     private static final int REQUEST_GPU_PROBE = 46;
     private static final int REQUEST_ISO = 47;
+    private static final int REQUEST_CAR_PACK = 48;
     private static final String TREE_URI = "tree_uri";
     // Relative to the internal storage root (the "jogos" folder holds the user's games).
     static final String GAME_FOLDER_NAME = "jogos/ForzaHorizon2";
@@ -80,6 +81,8 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout checksList;
     private LinearLayout selectFolder;
     private LinearLayout selectIso;
+    private LinearLayout carPack;        // the new cars switch, on only with a mod folder chosen
+    private LinearLayout carPackFolder;
     private LinearLayout stopIso;
     private MaterialButton launchGame;
     private LinearLayout saveReport;
@@ -1954,6 +1957,10 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout importSave = ui.actionRow(tr(R.string.import_a_save),
                 tr(R.string.from_an_export_or_an_automatic),
                 false, v -> withStorageAccess(this::chooseSaveToImport));
+        carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
+                GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);
+        carPackFolder = ui.actionRow(tr(R.string.car_pack_folder), carPackDescription(), false,
+                v -> withStorageAccess(this::selectCarPack));
         return pageScroll(ui.pageTitle(pageName(GAME),
                         tr(R.string.the_game_files_and_your_progress)),
                 ui.header(tr(R.string.game_folder)),
@@ -1966,7 +1973,47 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.group(ui.toggleRow(tr(R.string.hack_money), tr(R.string.hack_description),
                         GameOptions.flag(this, GameOptions.HACK),
                         v -> GameOptions.flag(this, GameOptions.HACK, v))),
-                ui.footer(tr(R.string.hack_footer)));
+                ui.footer(tr(R.string.hack_footer)),
+                ui.group(carPack, carPackFolder),
+                ui.footer(tr(R.string.car_pack_footer)));
+    }
+
+    private void setCarPack(boolean on) {
+        GameOptions.flag(this, GameOptions.CAR_PACK, on);
+        // Without a mod there is nothing to turn on: the switch asks for its folder, and goes back off without one.
+        if (on && CarPack.chosen(this) == null) withStorageAccess(this::selectCarPack);
+    }
+
+    private void selectCarPack() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_CAR_PACK);
+    }
+
+    private String carPackDescription() {
+        File folder = CarPack.chosen(this);
+        return folder != null ? folder.getAbsolutePath() : tr(R.string.car_pack_folder_description);
+    }
+
+    // The folder is read on the worker: it may be on a slow memory card.
+    private void useCarPack(Uri tree) {
+        worker.execute(() -> {
+            File folder = CarPack.pathOf(tree);
+            boolean valid = folder != null && CarPack.database(folder) != null;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (valid) {
+                    GameOptions.set(this, GameOptions.CAR_PACK_FOLDER, folder.getAbsolutePath());
+                    Menu.switchOf(carPack).setChecked(true);
+                } else {
+                    message(tr(R.string.car_pack_invalid));
+                }
+                showCarPack();
+            });
+        });
+    }
+
+    private void showCarPack() {
+        Menu.descriptionOf(carPackFolder).setText(carPackDescription());
+        if (CarPack.chosen(this) == null) Menu.switchOf(carPack).setChecked(false);
     }
 
     private ScrollView aboutPage() {
@@ -2178,6 +2225,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         afterStorageAccess = null;
         prepareGameFolder();
         if (then != null && hasStorageAccess()) then.run();
+        else if (carPack != null) showCarPack();
     }
 
     private void showGameFolder(String notice) {
@@ -2250,6 +2298,11 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         }
         if (requestCode == REQUEST_STORAGE_ACCESS || requestCode == REQUEST_LEGACY_STORAGE) {
             storageAccessAnswered();
+            return;
+        }
+        if (requestCode == REQUEST_CAR_PACK) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) useCarPack(data.getData());
+            else showCarPack();
             return;
         }
         if (requestCode == REQUEST_ISO) {

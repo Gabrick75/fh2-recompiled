@@ -21,6 +21,7 @@ extern "C" void fh2_android_afinidade_iniciar();
 #endif
 
 void Fh2PerfilStart();  // fh2_perfil.cpp
+void Fh2CarrosAplicar(rex::Runtime* runtime);  // fh2_carros.cpp
 void Fh2MundoAplicar(rex::Runtime* runtime);  // fh2_mundo.cpp
 
 class Fh2App : public rex::ReXApp {
@@ -58,6 +59,8 @@ class Fh2App : public rex::ReXApp {
   // void OnPostLoadXexImage() override {}
   void OnPostSetup() override {
     Fh2PerfilStart();  // fh2_perfil.cpp, off unless fh2_perfil_s is set
+    // The car pack's files over the game's (fh2_carros_pasta), before the world detail, which edits one of them.
+    Fh2CarrosAplicar(runtime());
     // Grass, objects, reflections, shadows and crowd at the launcher's factors (fh2_mundo_*), before the game runs.
     Fh2MundoAplicar(runtime());
 #if REX_PLATFORM_ANDROID

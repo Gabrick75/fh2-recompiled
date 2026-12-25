@@ -386,4 +386,10 @@
     <string name="hack_money" formatted="false">Dinero infinito</string>
     <string name="hack_description" formatted="false">Tus créditos se quedan en 999.999.999, gastes lo que gastes. Se aplica la próxima vez que se abra el juego.</string>
     <string name="hack_footer" formatted="false">El dinero va a tu partida guardada: al desactivarlo, sigue ahí. Para poder volver atrás, exporta la partida antes de activarlo.</string>
+    <string name="car_pack" formatted="false">Coches nuevos</string>
+    <string name="car_pack_description" formatted="false">Añade los coches de un mod que descargaste (Forza Horizon 2 XE o un paquete parecido). Se aplica la próxima vez que se abra el juego.</string>
+    <string name="car_pack_folder" formatted="false">Carpeta del mod</string>
+    <string name="car_pack_folder_description" formatted="false">Elige la carpeta extraída: la que tiene la carpeta \"media\" dentro</string>
+    <string name="car_pack_footer" formatted="false">El mod se lee desde su propia carpeta y los archivos de tu juego nunca cambian. Los coches nuevos van a tu partida guardada: expórtala antes de activarlo, y no lo desactives mientras uses un coche nuevo o tengas uno en el garaje. Solo sirven mods hechos para el juego de Xbox 360.</string>
+    <string name="car_pack_invalid" formatted="false">Esta carpeta no es un mod de coches: no tiene \"media/db/gamedb.slt\" dentro. Extrae el mod y elige la carpeta desde el almacenamiento interno o la tarjeta de memoria (en el selector, menú ☰ → nombre del dispositivo).</string>
 </resources>
