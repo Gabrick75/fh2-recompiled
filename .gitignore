@@ -3,6 +3,7 @@
 
 # --- Game files ---------------------------------------------------------------
 assets/
+!android/app/src/main/assets/
 game_root/
 *.xex
 *.xexp

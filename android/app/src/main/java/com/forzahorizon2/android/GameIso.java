@@ -133,7 +133,7 @@ final class GameIso {
      * The path the document id spells: internal storage and SD cards ("primary:jogos/fh2.iso", "1234-ABCD:fh2.iso"),
      * the picker's Documents shortcut ("home:fh2.iso") and the Downloads list when it gives the path ("raw:/...").
      */
-    private static File pathInId(Uri uri) {
+    static File pathInId(Uri uri) {
         if ("file".equals(uri.getScheme())) return new File(uri.getPath());
         String id;
         try {

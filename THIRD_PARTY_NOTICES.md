@@ -38,6 +38,8 @@ ReXGlue SDK v0.10.0.
 | [fmt](https://github.com/fmtlib/fmt), [spdlog](https://github.com/gabime/spdlog) | MIT |
 | [xxHash](https://github.com/Cyan4973/xxHash) | BSD-2-Clause |
 | [SIMDe](https://github.com/simd-everywhere/simde) | MIT |
+| [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) (Android launcher) | Apache-2.0 |
+| [XZ for Java](https://tukaani.org/xz/java.html) (Android launcher) | Public domain |
 | [toml++](https://github.com/marzer/tomlplusplus) | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | MIT |
 | [o1heap](https://github.com/pavel-kirienko/o1heap) | MIT |
@@ -64,3 +66,10 @@ This project uses these files of the SDK's third-party tree in a modified form; 
 The rest of FFmpeg and libmspack is the unmodified upstream source at the commits pinned by ReXGlue SDK v0.10.0.
 Everything needed to rebuild and relink the application with a modified version of either library is in this
 repository and its build instructions.
+
+## Community mods
+
+- **FH2 Xbox One Lighting** by [u/Miatazy](https://www.reddit.com/user/Miatazy/) (files dated up to 2026-11-28), in
+  `android/app/src/main/assets/xbox_one_lighting`: settings files (XML) that bring the lighting closer to the Xbox One
+  version's. It belongs to its creator and comes unchanged; it states no license, so this project's license does not
+  cover it.

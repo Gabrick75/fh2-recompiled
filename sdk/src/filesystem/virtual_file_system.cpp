@@ -111,7 +111,7 @@ void VirtualFileSystem::RegisterFileOverride(const std::string_view path, const 
   };
   std::string from = canonical(path);
   std::string to = canonical(replacement);
-  REXFS_INFO("VFS: '{}' is served from '{}'", from, to);
+  REXFS_DEBUG("VFS: '{}' is served from '{}'", from, to);
   file_overrides_[rex::string::utf8_lower_ascii(from)] = std::move(to);
 }
 

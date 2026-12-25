@@ -227,6 +227,8 @@ Este projeto existe graças ao trabalho de:
   cujo aplicativo Android foram adaptados aqui.
 - **[NFSMW-Recompiled-Mobile](https://github.com/victorgbd/NFSMW-Recompiled-Mobile)**, de victorgbd: otimizações
   para celulares portadas para este projeto.
+- **[u/Miatazy](https://www.reddit.com/user/Miatazy/)** no Reddit: criador do mod FH2 Xbox One Lighting, que vem no app
+  Android como opção.
 - Os autores das bibliotecas listadas em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 O FH2 Recompiled é mantido por [Gabrick75](https://github.com/Gabrick75).

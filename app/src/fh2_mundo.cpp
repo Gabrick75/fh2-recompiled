@@ -45,6 +45,8 @@
 #include <rex/logging.h>
 #include <rex/runtime.h>
 
+#include "fh2_arquivos.h"
+
 REXCVAR_DEFINE_DOUBLE(fh2_mundo_grama, 1.0, "FH2",
                       "World detail: how far bushes and tufts are drawn, 0 (none) to 4 times the Xbox 360's (native "
                       "renderer)")
@@ -71,24 +73,6 @@ namespace {
 constexpr const char* kGamePath = "game:\\media\\tracks\\Anthem\\TrackSettings.xml";
 constexpr const char* kMountPath = "\\Device\\Fh2Mundo";
 constexpr const char* kFileName = "TrackSettings.xml";
-
-bool ReadGuestFile(rex::filesystem::VirtualFileSystem* vfs, const char* path, std::string& out) {
-  rex::filesystem::Entry* entry = vfs->ResolvePath(path);
-  if (!entry) {
-    return false;
-  }
-  rex::filesystem::File* file = nullptr;
-  if (XFAILED(entry->Open(rex::filesystem::FileAccess::kFileReadData, &file)) || !file) {
-    return false;
-  }
-  out.resize(entry->size());
-  size_t read = 0;
-  const rex::X_STATUS status =
-      file->ReadSync(std::span<uint8_t>(reinterpret_cast<uint8_t*>(out.data()), out.size()), 0, &read);
-  file->Destroy();
-  out.resize(read);
-  return XSUCCEEDED(status) && read > 0;
-}
 
 // The attribute `attr` of the first <tag ...> element, rewritten by `change`; false when it is not there.
 template <typename Change>
@@ -167,7 +151,7 @@ void Fh2MundoAplicar(rex::Runtime* runtime) {
   }
   rex::filesystem::VirtualFileSystem* vfs = runtime->file_system();
   std::string xml;
-  if (!vfs || !ReadGuestFile(vfs, kGamePath, xml)) {
+  if (!vfs || !fh2::ReadGuestEntry(vfs->ResolvePath(kGamePath), xml)) {
     REXLOG_ERROR("[mundo] {} could not be read: the game keeps its own detail", kGamePath);
     return;
   }

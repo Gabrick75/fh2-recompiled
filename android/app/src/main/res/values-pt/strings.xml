@@ -382,8 +382,30 @@
     <string name="frame_gen_beta">Beta: ainda em testes. Luzes dos carros no drift e bordas em movimento rápido podem mostrar borrões ou fantasmas.</string>
     <string name="old_stretch">Esticamento antigo da tela</string>
     <string name="old_stretch_description">A imagem esticada na tela inteira como antes da 0.4.5: distorcida, mas o mapa e o velocímetro sempre aparecem, inclusive em telas mais estreitas que 16:9 (dobráveis, tablets). Enquanto ligado, desativa a opção acima.</string>
-    <string name="hack" formatted="false">Hack</string>
     <string name="hack_money" formatted="false">Dinheiro infinito</string>
     <string name="hack_description" formatted="false">Seus créditos ficam em 999.999.999, não importa quanto você gaste. Vale a partir da próxima vez que o jogo abrir.</string>
     <string name="hack_footer" formatted="false">O dinheiro vai para o seu save: ao desligar, ele continua lá. Para poder voltar atrás, exporte o save antes de ligar.</string>
+    <string name="lighting_mod_description" formatted="false">Muda o sol, o céu, a neblina e as cores para ficar mais perto da versão do Xbox One. Vale a partir da próxima vez que o jogo abrir.</string>
+    <string name="lighting_mod_footer" formatted="false">Mod criado por u/Miatazy no Reddit. Ainda está em desenvolvimento. Os arquivos do jogo e o seu save não mudam: para voltar, é só desligar.</string>
+    <string name="car_pack" formatted="false">Carros novos</string>
+    <string name="car_pack_description" formatted="false">Adiciona os carros de um mod que você baixou (Forza Horizon 2 XE ou um pacote parecido). Vale a partir da próxima vez que o jogo abrir.</string>
+    <string name="car_pack_folder" formatted="false">Pasta do mod</string>
+    <string name="car_pack_footer" formatted="false">O mod é lido da própria pasta e os arquivos do seu jogo nunca são alterados. Os carros novos vão para o seu save: exporte-o antes de ligar, e não desligue enquanto estiver com um carro novo em uso ou na garagem. Só servem mods feitos para o jogo do Xbox 360.</string>
+    <string name="car_pack_invalid" formatted="false">Essa pasta não é um mod de carros: não tem \"media/db/gamedb.slt\" dentro. Extraia o mod e escolha a pasta pelo armazenamento interno ou pelo cartão de memória (no seletor, menu ☰ → nome do aparelho).</string>
+    <string name="car_mod_install" formatted="false">Instalar mod</string>
+    <string name="car_mod_offer" formatted="false">O Forza Horizon 2 XE adiciona mais de 100 carros. Ele é feito pela comunidade e não faz parte deste app.\n\nO download tem 910 MB e vem da página oficial do mod. Instalado, ocupa 1,3 GB. Use o Wi-Fi e deixe o app aberto durante a instalação.</string>
+    <string name="car_mod_download" formatted="false">Baixar</string>
+    <string name="car_mod_have_file" formatted="false">Já tenho o .7z</string>
+    <string name="car_mod_none" formatted="false">Não instalado</string>
+    <string name="car_mod_page_hint" formatted="false">Toque no botão de download da página. O app faz o resto.</string>
+    <string name="car_mod_downloading" formatted="false">Baixando… %1$d %%</string>
+    <string name="car_mod_checking" formatted="false">Conferindo o arquivo… %1$d %%</string>
+    <string name="car_mod_installing" formatted="false">Instalando… %1$d %%. Deixe o app aberto.</string>
+    <string name="car_mod_installed" formatted="false">Mod instalado e ligado. Os carros novos estarão na loja na próxima vez que o jogo abrir.</string>
+    <string name="car_mod_stop" formatted="false">Parar a instalação?</string>
+    <string name="car_mod_stop_yes" formatted="false">Parar</string>
+    <string name="car_mod_no_room" formatted="false">Falta espaço: são necessários %1$s GB e há %2$s GB livres.</string>
+    <string name="car_mod_failed" formatted="false">"Não foi possível instalar o mod: "</string>
+    <string name="car_mod_download_failed" formatted="false">O download falhou. Tente de novo.</string>
+    <string name="car_mod_wrong_file" formatted="false">Este não é o arquivo esperado (Forza Horizon XE mod v1.2 BETA.7z, 910 MB). Tente de novo pela página do mod.</string>
 </resources>

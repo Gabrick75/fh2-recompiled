@@ -1,0 +1,197 @@
+<TrackSettings Version="66">
+  <SkyboxHeightOffset value="-200.100006"/>
+  <SkyboxIndex value="1"/>
+  <SunHeightOffset value="38.000000"/>
+  <LightAmbient r="0.142109" g="0.175171" b="0.197850" a="0.000000"/>
+  <LightHemiTop r="0.3000" g="0.30000" b="0.30000" a="1.000000"/>
+  <LightHemiBottom r="0.100" g="0.10000" b="0.1000" a="1.000000"/>
+  <DesaturateAmount value="1.000000"/>
+  <DesatLuminosity r="0.812600" g="0.615200" b="0.072200" a="1.000000"/>
+  <DesatPostMod r="1.100000" g="1.000000" b="1.000000" a="1.000000"/>
+  <WorldClear r="0.0000000" g="0.0000000" b="0.0000000"/>
+  <SHLighting Version="6" SHTopRed="0.417786" SHTopGreen="0.426777" SHTopBlue="0.429065" SHBottomRed="0.000000" SHBottomGreen="0.000000" SHBottomBlue="0.000000" SHDirRed="0.007674" SHDirGreen="0.012846" SHDirBlue="0.017932" SHEnvMapTop="1.000000" SHEnvMapBottom="0.150000" CockpitDirectionalScalar="4.999997" CockpitHemisphericalScalar="7.999995"/>
+  <WindDirection x="0.010000" y="0.010000" z="-431602080.000000"/>
+  <WindAmplitude value="0.200000"/>
+  <WindGustinessStrength value="0.000000"/>
+  <WindGustinessFrequency value="0.000000"/>
+  <WindSpeed value="1.450000"/>
+  <Fog>
+    <Curve value="0.000000"/>
+    <Settings0>
+      <Enabled value="1"/>
+      <Angle value="0"/>
+      <Color r="0.000911" g="0.001518" b="0.003035"/>
+      <Near value="852.616943"/>
+      <NearDensity value="0.088890"/>
+      <Far value="76.478348"/>
+      <FarDensity value="0.003444"/>
+    </Settings0>
+    <Settings1>
+      <Enabled value="0"/>
+      <Angle value="130"/>
+      <Color r="0.500000" g="0.570000" b="0.630000"/>
+      <Near value="-20.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="800.000000"/>
+      <FarDensity value="0.400000"/>
+    </Settings1>
+    <Settings2>
+      <Enabled value="0"/>
+      <Angle value="35"/>
+      <Color r="0.500000" g="0.570000" b="0.630000"/>
+      <Near value="-20.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="600.000000"/>
+      <FarDensity value="0.500000"/>
+    </Settings2>
+    <Settings3>
+      <Enabled value="0"/>
+      <Angle value="220"/>
+      <Color r="0.580001" g="0.590000" b="0.560000"/>
+      <Near value="0.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="20.000000"/>
+      <FarDensity value="0.000000"/>
+    </Settings3>
+    <Settings4>
+      <Enabled value="0"/>
+      <Angle value="40"/>
+      <Color r="0.580001" g="0.590000" b="0.560000"/>
+      <Near value="0.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="20.000000"/>
+      <FarDensity value="0.000000"/>
+    </Settings4>
+    <Settings5>
+      <Enabled value="0"/>
+      <Angle value="130"/>
+      <Color r="0.580001" g="0.590000" b="0.560000"/>
+      <Near value="0.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="20.000000"/>
+      <FarDensity value="0.000000"/>
+    </Settings5>
+    <Settings6>
+      <Enabled value="0"/>
+      <Angle value="0"/>
+      <Color r="0.500000" g="0.500000" b="0.500000"/>
+      <Near value="100.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="5000.000000"/>
+      <FarDensity value="1.000000"/>
+    </Settings6>
+    <Settings7>
+      <Enabled value="0"/>
+      <Angle value="0"/>
+      <Color r="0.500000" g="0.500000" b="0.500000"/>
+      <Near value="100.000000"/>
+      <NearDensity value="0.000000"/>
+      <Far value="5000.000000"/>
+      <FarDensity value="1.000000"/>
+    </Settings7>
+    <HeightFogSettings>
+      <Enabled value="1"/>
+      <Color r="0.800000" g="0.550000" b="0.400000"/>
+      <HeightScale value="-5.000000"/>
+      <HeightAdd value="25.000000"/>
+      <DirectionalPower value="3.000000"/>
+    </HeightFogSettings>
+  </Fog>
+  <RenderSortNearVertex value="0"/>
+  <ShadowColor r="0.20000" g="0.20000" b="0.201800" a="1.000000"/>
+  <StaticShadowColor r="0.000000" g="0.000000" b="0.000000" a="1.000000"/>
+  <GrassHeightScale value="1.300000"/>
+  <GlobalSpecularLevel Version="2" value="10.000000"/>
+  <MinSpecLevel value="0.000000"/>
+  <DetailBlurAmount1 value="0.060000"/>
+  <DetailBlurAmount2 value="0.120000"/>
+  <DetailBlurAmount3 value="0.180000"/>
+  <DetailBlurContrastAmount1 value="1.000000"/>
+  <DetailBlurContrastAmount2 value="1.000000"/>
+  <DetailBlurContrastAmount3 value="1.000000"/>
+  <DetailBlurIntensityAmount1 value="1.000000"/>
+  <DetailBluIntensityAmount2 value="1.000000"/>
+  <DetailBlurIntensityAmount3 value="1.000000"/>
+  <DetailBlurContrastAmountFinal value="0.910000"/>
+  <DetailBlurIntensityAmountFinal value="0.600000"/>
+  <DetailBlurMPHForMaxBlur value="60.000000"/>
+  <bloomCutoffScale value="0.000000"/>
+  <bloomPersist value="0.000000"/>
+  <motionBlurAmount value="0.000000"/>
+  <dofFocalDistance value="4.000000"/>
+  <dofFocalLength value="0.000000"/>
+  <dofFocalMaxBlur value="0.000000"/>
+  <DarkColor r="0.010000" g="0.020000" b="0.030000" a="1.000000"/>
+  <LightColor r="0.900001" g="0.900000" b="0.750001" a="1.000000"/>
+  <CollidableDropDistance value="450.000000"/>
+  <GrassSpacingType value="0"/>
+  <GrassLODDist value="4.000000"/>
+  <GrassLODFadeRange value="3.000000"/>
+  <GrassMinNumShells value="2"/>
+  <GrassFadeStartDistance value="250.000000"/>
+  <GrassFadeEndDistance value="280.000000"/>
+  <ToneMapAdaptiveExposure Key_ExtraDark="0.000000" Key_Dark="18.000000" Key_Light="85.000000" Key_ExtraLight="160.000000" Exp_ExtraDark="3.00000" Exp_Dark="1.9000" Exp_Light="1.0000" Exp_ExtraLight="0.60000"/>
+  <ToneMapCockpitExposure Key_ExtraDark="0.000000" Key_Dark="7.000000" Key_Light="35.000000" Key_ExtraLight="101.000000" Exp_ExtraDark="3.170000" Exp_Dark="1.900000" Exp_Light="1.00000" Exp_ExtraLight="0.600000"/>  
+  <ToneMapHighBumperExposure Key_ExtraDark="0.000000" Key_Dark="18.000000" Key_Light="85.000000" Key_ExtraLight="160.000000" Exp_ExtraDark="3.00000" Exp_Dark="1.9000" Exp_Light="1.0000" Exp_ExtraLight="0.60000"/>
+  <ToneMapHoodExposure Key_ExtraDark="0.000000" Key_Dark="18.000000" Key_Light="85.000000" Key_ExtraLight="160.000000" Exp_ExtraDark="3.00000" Exp_Dark="1.9000" Exp_Light="1.0000" Exp_ExtraLight="0.60000"/>
+  <CarGlowScale value="160.0" />
+  <bloom>
+      <cutoff value="0.9"/>
+      <curve lowerGradient="0.4" upperGradient="1.0"/>
+      <scale value="1.0"/>
+      <persist value="4.000000"/>
+      <weights layer0="0.1" layer1="0.1" layer2="0.1" layer3="0.1" layer4="0.1"/>
+  </bloom>
+  <vignette>
+	<angle value="0.0"/>
+	<pos x="0.0" y="0.0"/>
+	<scale x="1.0" y="1.0"/>
+	<power value="1.0"/>
+	<color r="0.0" g="0.0" b="0.0"/>
+	<minIntensity value="0.25"/>
+	<maxIntensity value="1.0"/>
+  </vignette>
+  <skyGain value="0.000000"/>
+  <sunGainScale threshold="0.000000" power="999900.000000" scale="20000.000000"/>
+  <GrassMaxNumShells value="0.000000"/>
+  <Cubemap Version="4" MeshSizeThreshold="0.030000" MeshLimit="350" LimitPerFace="0" FacesPerFrame="6" FarDistance="450.000000" VisibilityThreshold="2880"/>
+  <Mirror VisibilityThreshold="32"/>
+  <OverrideShadowLightDirection value="1"/>
+  <ShadowLightDirection x="0.750000" y="-0.650000" z="0.590000"/>
+  <MipMapLodBiasModifier value="-1.000000"/>
+  <Crowds Version="3" dark_x="0.602000" dark_y="0.602000" dark_z="0.602000" dark_w="1.000000" light_x="0.905000" light_y="0.905000" light_z="0.905000" light_w="1.000000" lod0="5.000000" lod1="0.000000" lod2="10.000000" lod3="0.000000" Use2FrameSitSprites="1" SpriteDistance="60.000000"/>
+  <DropShadowColor r="0.00" g="0.00" b="0.00" a="1.000000"/>
+  <TrackLightMapTransition MidPoint="0.000000" Width="0.000000" Color="0.000000"/>
+  <TrackLightMapColor r="0.000000" g="0.000000" b="0.000000"/>
+  <GlobalFresnel OpaqueAngle="70.000000" TransparentMultiplier="1.000000"/>
+  <ToneMapeDelay val="0.035000"/>
+  <CameraExposureRange minval="-2.000000" maxval="6.000000"/>
+  <DetailBlurScale Version="2" val="0.250000"/>
+  <SunSize min="0.000000" max="109.000000"/>
+  <SunAdjust decay="0.50000" brightness="1.000000" scale="1.000000"/>
+  <Performance DynamicCubemap="1" NonFocusCarProjectedShadows="1" FocusCarProjectedShadows="1" DetailBlur="0" Lightmap="1" CrowdSize="1024"/>
+  <ShadowEnds ShadowNear="25.000000" InGameShadowEnd="85.000000" TrackSegCamShadowEnd="200.000000" ShadowMipBias="-1.000000"/>
+  <CommandBufferRecording TimeAllowed="4.500000" NumTextureFixupsAllowed="50" NumGraphsAllowed="25" PrerecordNextZone="0"/>
+  <RoadSpecular RoadSpecular="-0.059000" RoadSpecular2="0.750000" RoadSkid="-0.050003" RoadSkid2="0.835003" RoadGlossiness="20.000000" RoadGlossiness2="20.000000" RoadLightmapDarkPoint="0.450000" RoadLightmapLightPoint="0.900000"/>
+  <TrackLightMapParams DarkPoint="0.450000" LightPoint="0.800000"/>
+  <skyScale value="1.400001"/>
+  <cubeSkyScale value="0.000999"/>
+  <cubeSkySaturation value="0.650000"/>
+  <homespaceCamLightDirOffset Enabled="0" x="0.000000" y="0.000000" z="0.000000"/>
+  <DropShadowOpacityAdjustment value="0.000000"/>
+  <FileChunkSize value="1048576"/>
+  <ResourcePriority Texture="393216" Model="393216"/>
+  <imageBasedLighting Version="3" Enable="0" LogLuvEncode="0" iblAmbientScale="1.099955" iblAmbientSaturation="0.650000" iblDirectScale="0.311111" iblSunColorR="0.938686" iblSunColorG="0.412543" iblSunColorB="0.116971"/>
+  <cubeReflGroundScale value="1.000000"/>
+  <filmicTone Version="2" white="11.000000" shoulderStrength="0.300000" linearStrength="0.100000" linearAngle="0.200000" toeStrength="0.200000" toeNumerator="0.01000" toeDenominator="0.300000" exposure="0.00000"/>
+  <wholeTrackLightmapRadius value="1000.000000"/>
+  <depthPassRadius value="100000.0"/>
+  <screenAreaDistances mainScene="200.0" cubeMap="70.0" mirror="8.0" depth="60.0"/>
+  <TrackGroundColor r="0.100000" g="0.100000" b="0.100000"/>
+  <TrackSkyColor r="1.000000" g="1.000000" b="1.000000"/>
+  <TrackHorizonBegin value="0.000000"/>
+  <TrackHorizonEnd value="0.100000"/>
+  <ExposureBias value="0.000000"/>
+  <Contrast value="0.400000"/>
+  <Brightness value="0.000000"/>
+</TrackSettings>

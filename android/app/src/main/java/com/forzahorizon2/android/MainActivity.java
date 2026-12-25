@@ -71,6 +71,9 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST_DRIVER_ZIP = 45;
     private static final int REQUEST_GPU_PROBE = 46;
     private static final int REQUEST_ISO = 47;
+    private static final int REQUEST_CAR_PACK = 48;
+    private static final int REQUEST_CAR_MOD_PAGE = 49;
+    private static final int REQUEST_CAR_MOD_FILE = 50;
     private static final String TREE_URI = "tree_uri";
     // Relative to the internal storage root (the "jogos" folder holds the user's games).
     static final String GAME_FOLDER_NAME = "jogos/ForzaHorizon2";
@@ -80,6 +83,8 @@ public final class MainActivity extends AppCompatActivity {
     private LinearLayout checksList;
     private LinearLayout selectFolder;
     private LinearLayout selectIso;
+    private LinearLayout carPack;        // the new cars switch, on only with a mod folder chosen
+    private LinearLayout carPackFolder;
     private LinearLayout stopIso;
     private MaterialButton launchGame;
     private LinearLayout saveReport;
@@ -192,7 +197,9 @@ public final class MainActivity extends AppCompatActivity {
         if (content != null && pages[ACHIEVEMENTS] != null) rebuildPage(ACHIEVEMENTS);
         if (hasStorageAccess()) {
             showGameFolder(null);
+            CarModSetup.resume(this);
         }
+        showCarPack();
     }
 
     @Override
@@ -610,22 +617,28 @@ public final class MainActivity extends AppCompatActivity {
         homeSound.setContentDescription(tr(sound ? R.string.video_sound_off : R.string.video_sound_on));
     }
 
-    /** A button of the name dialog: Play's plate without its bands, magenta (save) or dark (cancel). */
+    /** A button of the launcher's own dialogs: Play's plate without its bands, magenta (primary) or dark. */
     private MaterialButton dialogButton(String text, boolean primary) {
+        return dialogButton(text, primary, 15, 52, 120);
+    }
+
+    private MaterialButton dialogButton(String text, boolean primary, float sp, int heightDp, int minWidthDp) {
         MaterialButton button = new MaterialButton(this);
         button.setText(text);
-        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        button.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         button.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
         button.setAllCaps(true);
         button.setLetterSpacing(0.04f);
         button.setInsetTop(0);
         button.setInsetBottom(0);
-        button.setMinWidth(dp(120));
+        button.setMinWidth(dp(minWidthDp));
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
         button.setLayerType(View.LAYER_TYPE_SOFTWARE, null);  // PlayBackground's blurred glow
         button.setBackgroundTintList(null);
         PlayBackground background = new PlayBackground(getResources().getDisplayMetrics().density, primary, 6, false);
         button.setBackground(background);
-        int side = Math.round(background.inset() + background.lean(dp(52))) + dp(14);
+        int side = Math.round(background.inset() + background.lean(dp(heightDp))) + dp(heightDp >= 52 ? 14 : 8);
         button.setPadding(side, 0, side, 0);
         button.setTextColor(primary ? Color.WHITE : 0xFFD1D1D6);
         button.setElevation(0);
@@ -1954,6 +1967,26 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout importSave = ui.actionRow(tr(R.string.import_a_save),
                 tr(R.string.from_an_export_or_an_automatic),
                 false, v -> withStorageAccess(this::chooseSaveToImport));
+        View mods = ui.pageTitle("MODS", null);  // a section as large as the page's own title
+        mods.setPadding(mods.getPaddingLeft(), dp(36), mods.getPaddingRight(), dp(12));
+        TextView moneyNote = ui.footer(tr(R.string.hack_footer));
+        TextView lightingCredit = ui.footer(tr(R.string.lighting_mod_footer));
+        for (TextView note : new TextView[] {moneyNote, lightingCredit}) {  // another group follows, with no header
+            note.setPadding(note.getPaddingLeft(), note.getPaddingTop(), note.getPaddingRight(), dp(18));
+        }
+        // The creator's name in the theme's color, as a link; the whole note answers to the tap.
+        String creator = "u/Miatazy";
+        android.text.SpannableString credit = new android.text.SpannableString(lightingCredit.getText());
+        int name = credit.toString().indexOf(creator);
+        if (name >= 0) {
+            credit.setSpan(new android.text.style.ForegroundColorSpan(Menu.ACCENT_TEXT), name, name + creator.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        lightingCredit.setText(credit);
+        lightingCredit.setOnClickListener(v -> openLink("https://www.reddit.com/user/Miatazy/"));
+        carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
+                GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);
+        carPackFolder = ui.actionRow(tr(R.string.car_mod_install), carPackDescription(), false, v -> carModTapped());
         return pageScroll(ui.pageTitle(pageName(GAME),
                         tr(R.string.the_game_files_and_your_progress)),
                 ui.header(tr(R.string.game_folder)),
@@ -1962,11 +1995,174 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.header("Save"),
                 ui.group(exportSave, importSave),
                 ui.footer(tr(R.string.export_copies_your_progress_profile_and, GAME_FOLDER_NAME)),
-                ui.header(tr(R.string.hack)),
+                mods,
                 ui.group(ui.toggleRow(tr(R.string.hack_money), tr(R.string.hack_description),
                         GameOptions.flag(this, GameOptions.HACK),
                         v -> GameOptions.flag(this, GameOptions.HACK, v))),
-                ui.footer(tr(R.string.hack_footer)));
+                moneyNote,
+                ui.group(ui.toggleRow("Xbox One Lighting", tr(R.string.lighting_mod_description),
+                        GameOptions.flag(this, GameOptions.LIGHTING_MOD),
+                        v -> GameOptions.flag(this, GameOptions.LIGHTING_MOD, v))),
+                lightingCredit,
+                ui.group(carPack, carPackFolder),
+                ui.footer(tr(R.string.car_pack_footer)));
+    }
+
+    private void setCarPack(boolean on) {
+        // Without a mod there is nothing to turn on: the switch offers to install it, and stays off until then.
+        if (on && CarPack.chosen(this) == null) {
+            Menu.switchOf(carPack).setChecked(false);
+            if (CarModSetup.stage() == CarModSetup.Stage.IDLE) offerCarMod();
+            return;
+        }
+        GameOptions.flag(this, GameOptions.CAR_PACK, on);
+    }
+
+    // The mod's row: installs it, or stops the installation that is going on.
+    private void carModTapped() {
+        if (CarModSetup.stage() == CarModSetup.Stage.IDLE) {
+            offerCarMod();
+            return;
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(tr(R.string.car_mod_stop)).setNegativeButton(tr(R.string.close), null)
+                .setPositiveButton(tr(R.string.car_mod_stop_yes), (dialog, which) -> CarModSetup.cancel()).show();
+    }
+
+    private void offerCarMod() {
+        withStorageAccess(this::showCarModOffer);
+    }
+
+    // The look of the name dialog (editPlayerName). The system's own puts the three buttons against each other.
+    private void showCarModOffer() {
+        LinearLayout box = ui.column();
+        box.setBackground(new NeonShapes.FadedBorderCard(0xF2141418, dp(16), getResources().getDisplayMetrics().density));
+        box.setPadding(dp(52), dp(22), dp(52), dp(18));  // clear of its slanted sides
+        box.addView(ui.text(tr(R.string.car_mod_install), 20, Menu.PRIMARY, true));
+        TextView offer = ui.text(tr(R.string.car_mod_offer), 13.5f, 0xFFB4B4BC, false);
+        offer.setLineSpacing(0, 1.12f);
+        offer.setPadding(0, dp(8), 0, dp(16));
+        box.addView(offer);
+
+        MaterialButton folder = dialogButton(tr(R.string.car_pack_folder), false, 13, 42, 88);
+        MaterialButton file = dialogButton(tr(R.string.car_mod_have_file), false, 13, 42, 88);
+        MaterialButton download = dialogButton(tr(R.string.car_mod_download), true, 13, 42, 88);
+        LinearLayout buttons = new LinearLayout(this);
+        buttons.setGravity(Gravity.END);
+        for (MaterialButton button : new MaterialButton[] {folder, file, download}) {
+            LinearLayout.LayoutParams params =
+                    new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42));
+            if (button != folder) params.setMarginStart(dp(12));
+            buttons.addView(button, params);
+        }
+        int width = Math.min(dp(600), getResources().getDisplayMetrics().widthPixels - dp(32));
+        buttons.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        if (buttons.getMeasuredWidth() > width - box.getPaddingLeft() - box.getPaddingRight()) {
+            // Large system text or a small screen: one under the other.
+            buttons.setOrientation(LinearLayout.VERTICAL);
+            for (MaterialButton button : new MaterialButton[] {file, download}) {
+                LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+                params.setMarginStart(0);
+                params.topMargin = dp(10);
+            }
+        }
+        box.addView(buttons);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setView(scroll).create();
+        folder.setOnClickListener(v -> {
+            dialog.dismiss();
+            selectCarPack();
+        });
+        file.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (hasRoomForCarMod(false)) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_CAR_MOD_FILE);
+            }
+        });
+        download.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (hasRoomForCarMod(true)) {
+                startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
+            }
+        });
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+        dialog.show();
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setLayout(width, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private boolean hasRoomForCarMod(boolean download) {
+        String problem = CarModSetup.roomProblem(download);
+        if (problem != null) carMessage(problem);
+        return problem == null;
+    }
+
+    private void carMessage(String text) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle(tr(R.string.car_pack)).setMessage(text).setPositiveButton("OK", null).show();
+    }
+
+    // The mod's row and switch, and every half second while it downloads or installs.
+    private final Runnable carPackTick = this::showCarPack;
+
+    private void selectCarPack() {
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQUEST_CAR_PACK);
+    }
+
+    private String carPackDescription() {
+        switch (CarModSetup.stage()) {
+            case DOWNLOADING: return tr(R.string.car_mod_downloading, CarModSetup.percent());
+            case CHECKING: return tr(R.string.car_mod_checking, CarModSetup.percent());
+            case INSTALLING: return tr(R.string.car_mod_installing, CarModSetup.percent());
+            default:
+        }
+        File folder = CarPack.chosen(this);
+        return folder != null ? folder.getAbsolutePath() : tr(R.string.car_mod_none);
+    }
+
+    // The folder is read on the worker: it may be on a slow memory card.
+    private void useCarPack(Uri tree) {
+        worker.execute(() -> {
+            File folder = CarPack.pathOf(tree);
+            boolean valid = folder != null && CarPack.database(folder) != null;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (valid) {
+                    GameOptions.set(this, GameOptions.CAR_PACK_FOLDER, folder.getAbsolutePath());
+                    Menu.switchOf(carPack).setChecked(true);
+                } else {
+                    carMessage(tr(R.string.car_pack_invalid));
+                }
+                showCarPack();
+            });
+        });
+    }
+
+    private void showCarPack() {
+        mainHandler.removeCallbacks(carPackTick);
+        if (carPack == null || isFinishing() || isDestroyed()) return;
+        boolean busy = CarModSetup.stage() != CarModSetup.Stage.IDLE;
+        Menu.descriptionOf(carPackFolder).setText(carPackDescription());
+        // The phone sleeping would stop the installation; Android's download goes on by itself.
+        carPack.setKeepScreenOn(busy);
+        if (busy) {
+            if (resumed) mainHandler.postDelayed(carPackTick, 500);
+            return;
+        }
+        String error = CarModSetup.takeError();
+        if (error != null) carMessage(error);
+        if (CarModSetup.takeInstalled()) {
+            Menu.switchOf(carPack).setChecked(true);
+            carMessage(tr(R.string.car_mod_installed));
+        }
+        if (CarPack.chosen(this) == null) Menu.switchOf(carPack).setChecked(false);
     }
 
     private ScrollView aboutPage() {
@@ -2011,13 +2207,15 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.footer(tr(R.string.logs_and_device_information_in_a)),
                 ui.header(tr(R.string.project)),
                 ui.group(ui.actionRow(tr(R.string.gabrick75_on_github),
-                        PROJECT_URL.replace("https://", ""), false, view -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PROJECT_URL)));
-                    } catch (ActivityNotFoundException e) {
-                        Toast.makeText(this, PROJECT_URL, Toast.LENGTH_LONG).show();
-                    }
-                })));
+                        PROJECT_URL.replace("https://", ""), false, view -> openLink(PROJECT_URL))));
+    }
+
+    private void openLink(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
+        }
     }
 
     private static String reportLabel() {
@@ -2178,6 +2376,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         afterStorageAccess = null;
         prepareGameFolder();
         if (then != null && hasStorageAccess()) then.run();
+        else if (carPack != null) showCarPack();
     }
 
     private void showGameFolder(String notice) {
@@ -2250,6 +2449,21 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         }
         if (requestCode == REQUEST_STORAGE_ACCESS || requestCode == REQUEST_LEGACY_STORAGE) {
             storageAccessAnswered();
+            return;
+        }
+        if (requestCode == REQUEST_CAR_MOD_PAGE || requestCode == REQUEST_CAR_MOD_FILE) {
+            if (resultCode == RESULT_OK && data != null) {
+                if (requestCode == REQUEST_CAR_MOD_FILE) CarModSetup.installFrom(this, data.getData());
+                else CarModSetup.download(this, data.getStringExtra(ModDownloadActivity.EXTRA_URL),
+                        data.getStringExtra(ModDownloadActivity.EXTRA_USER_AGENT),
+                        data.getStringExtra(ModDownloadActivity.EXTRA_COOKIES));
+            }
+            showCarPack();
+            return;
+        }
+        if (requestCode == REQUEST_CAR_PACK) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) useCarPack(data.getData());
+            else showCarPack();
             return;
         }
         if (requestCode == REQUEST_ISO) {
