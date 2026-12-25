@@ -1967,6 +1967,8 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout importSave = ui.actionRow(tr(R.string.import_a_save),
                 tr(R.string.from_an_export_or_an_automatic),
                 false, v -> withStorageAccess(this::chooseSaveToImport));
+        TextView lightingCredit = ui.footer(tr(R.string.lighting_mod_footer));
+        lightingCredit.setOnClickListener(v -> openLink("https://www.reddit.com/user/Miatazy/"));
         carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
                 GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);
         carPackFolder = ui.actionRow(tr(R.string.car_mod_install), carPackDescription(), false, v -> carModTapped());
@@ -1986,7 +1988,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.group(ui.toggleRow("Xbox One Lighting", tr(R.string.lighting_mod_description),
                         GameOptions.flag(this, GameOptions.LIGHTING_MOD),
                         v -> GameOptions.flag(this, GameOptions.LIGHTING_MOD, v))),
-                ui.footer(tr(R.string.lighting_mod_footer)),
+                lightingCredit,
                 ui.group(carPack, carPackFolder),
                 ui.footer(tr(R.string.car_pack_footer)));
     }
@@ -2190,13 +2192,15 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 ui.footer(tr(R.string.logs_and_device_information_in_a)),
                 ui.header(tr(R.string.project)),
                 ui.group(ui.actionRow(tr(R.string.gabrick75_on_github),
-                        PROJECT_URL.replace("https://", ""), false, view -> {
-                    try {
-                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(PROJECT_URL)));
-                    } catch (ActivityNotFoundException e) {
-                        Toast.makeText(this, PROJECT_URL, Toast.LENGTH_LONG).show();
-                    }
-                })));
+                        PROJECT_URL.replace("https://", ""), false, view -> openLink(PROJECT_URL))));
+    }
+
+    private void openLink(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (ActivityNotFoundException e) {
+            Toast.makeText(this, url, Toast.LENGTH_LONG).show();
+        }
     }
 
     private static String reportLabel() {

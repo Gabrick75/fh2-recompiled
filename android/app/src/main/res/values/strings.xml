@@ -389,7 +389,7 @@
     <string name="hack_description" formatted="false">Your credits stay at 999,999,999, whatever you spend. Applies the next time the game starts.</string>
     <string name="hack_footer" formatted="false">The money goes into your save: turning this off keeps it. To be able to go back, export the save before turning it on.</string>
     <string name="lighting_mod_description" formatted="false">Changes the sun, sky, fog and colors to look closer to the Xbox One version. Applies the next time the game starts.</string>
-    <string name="lighting_mod_footer" formatted="false">FH2 Xbox One Lighting is made by the community and is still being developed. Your game files and your save do not change: turn it off to go back.</string>
+    <string name="lighting_mod_footer" formatted="false">Mod created by u/Miatazy on Reddit (tap to open the profile). It is still being developed. Your game files and your save do not change: turn it off to go back.</string>
     <string name="car_pack" formatted="false">New cars</string>
     <string name="car_pack_description" formatted="false">Adds the cars of a mod you downloaded (Forza Horizon 2 XE or a similar pack). Applies the next time the game starts.</string>
     <string name="car_pack_folder" formatted="false">Mod folder</string>
