@@ -355,9 +355,15 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_prof_perezosa, true, "FH2",
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_perezoso, true, "FH2",
                     "Native renderer: with persistent MSAA, a pass resolves its color only if something reads it "
                     "(false = every MSAA pass resolves it)");
-REXCVAR_DEFINE_INT32(fh2_nativo_msaa_color_alternar_s, 0, "FH2",
-                     "Test: alternate fh2_nativo_msaa_color_perezoso every this many seconds, logged ('MSAA color "
-                     "A/B'); 0 = use the cvar");
+// The targets of the scene are 1280x1280 (their height comes from the pitch) and the game draws and resolves 720 rows.
+// The 1x passes already open only the rows in use (nfsmw_nativo_pase_area_util); the MSAA ones opened the whole image.
+// Vulkan loads, stores and resolves only the renderArea and keeps the rest, so the same rows are enough for them.
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_area_util, false, "FH2",
+                    "Native renderer: the MSAA passes open only the rows the game uses, as the 1x ones do "
+                    "(false = the whole image)");
+REXCVAR_DEFINE_INT32(fh2_nativo_msaa_area_util_alternar_s, 0, "FH2",
+                     "Test: alternate fh2_nativo_msaa_area_util every this many seconds, logged ('GPU A/B'); 0 = use "
+                     "the cvar");
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_a2c, false, "FH2",
                     "Native renderer: with MSAA, foliage, fences and crowd use real alpha to coverage instead of the "
                     "alpha test (softer edges, but grainy bushes on phones)")
@@ -7083,7 +7089,6 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     dfn_.vkCmdPipelineBarrier(cmd,
                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrera, 0, nullptr, 0, nullptr);
-    ms_color_aparte_ += profundidad ? 0 : 1;
   }
 
   // Whether the MSAA pass about to open over img (one of its targets) may leave it unresolved.
@@ -7106,16 +7111,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return !((img.ms_leidas_antes >> bit) & 1);
   }
 
-  // fh2_nativo_msaa_color_perezoso, or its A/B test. Decided once per frame.
-  bool ColorPerezoso() {
+  // fh2_nativo_msaa_area_util, or its A/B test. Decided once per frame.
+  bool MsaaAreaUtil() {
     if (ms_ab_fotograma_ == fotograma_) {
-      return ms_ab_perezoso_;
+      return ms_ab_area_;
     }
     ms_ab_fotograma_ = fotograma_;
-    const int32_t periodo = REXCVAR_GET(fh2_nativo_msaa_color_alternar_s);
+    const int32_t periodo = REXCVAR_GET(fh2_nativo_msaa_area_util_alternar_s);
     if (periodo <= 0) {
-      ms_ab_perezoso_ = REXCVAR_GET(fh2_nativo_msaa_color_perezoso);
-      return ms_ab_perezoso_;
+      ms_ab_area_ = REXCVAR_GET(fh2_nativo_msaa_area_util);
+      return ms_ab_area_;
     }
     using Reloj = std::chrono::steady_clock;
     const Reloj::time_point ahora = Reloj::now();
@@ -7124,15 +7129,13 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       if (ms_ab_ventana_ >= 0) {
         const double s = std::chrono::duration<double>(ahora - ms_ab_desde_).count();
         const double n = double(std::max<uint64_t>(1, fotograma_ - ms_ab_fotograma_desde_));
-        REXLOG_INFO("[fh2 nativo] MSAA color A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
-                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.1f} colores sin resolver, "
-                    "{:.1f} resueltos aparte, {} fallos",
-                    ms_ab_ventana_, ms_ab_perezoso_ ? "SIN RESOLVER" : "siempre", s, n / s,
+        REXLOG_INFO("[fh2 nativo] GPU A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
+                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.2f} Mtexels en ellos, {} fallos",
+                    ms_ab_ventana_, ms_ab_area_ ? "AREA UTIL" : "siempre", s, n / s,
                     gpu > 0 ? double(gpu - ms_ab_gpu_desde_) / 1e6 / n : 0.0,
                     double(dibujados_ - ms_ab_dibujos_desde_) / n, double(msaa_pases_ - ms_ab_pases_desde_) / n,
                     double(msaa_sin_borrado_ - ms_ab_1x_desde_) / n,
-                    double(ms_color_diferidos_ - ms_color_diferidos_desde_) / n,
-                    double(ms_color_aparte_ - ms_color_aparte_desde_) / n, ms_prof_fallos_);
+                    double(ms_texels_ - ms_texels_desde_) / 1e6 / n, ms_prof_fallos_);
       }
       ++ms_ab_ventana_;
       ms_ab_desde_ = ahora;
@@ -7141,11 +7144,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       ms_ab_dibujos_desde_ = dibujados_;
       ms_ab_pases_desde_ = msaa_pases_;
       ms_ab_1x_desde_ = msaa_sin_borrado_;
-      ms_color_diferidos_desde_ = ms_color_diferidos_;
-      ms_color_aparte_desde_ = ms_color_aparte_;
-      ms_ab_perezoso_ = ms_ab_ventana_ % 2 == 1;
+      ms_texels_desde_ = ms_texels_;
+      ms_ab_area_ = ms_ab_ventana_ % 2 == 1;
     }
-    return ms_ab_perezoso_;
+    return ms_ab_area_;
   }
 #endif
 
@@ -12830,7 +12832,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // fh2_nativo_msaa_color_perezoso: the same for its color targets.
     uint32_t color_sin_resolver = 0;
     for (uint32_t i = 0; muestras >= 2 && i < 4; ++i) {
-      if (imagenes[i] && DejarSinResolver(*imagenes[i], ancho, alto, ColorPerezoso())) {
+      if (imagenes[i] && DejarSinResolver(*imagenes[i], ancho, alto, REXCVAR_GET(fh2_nativo_msaa_color_perezoso))) {
         color_sin_resolver |= 1u << i;
       }
     }
@@ -12919,9 +12921,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       ++fh2_pases_que_borran_;
     }
 #if defined(FH2_RECOMP)
-    // fh2_nativo_msaa: the subpass resolve copies the whole image, so the pass must cover it whole: no
-    // useful-area clipping (its un-drawn rows would resolve as uninitialized memory).
-    if (muestras < 2 && area_util_) {
+    if (area_util_ && (muestras < 2 || MsaaAreaUtil())) {
 #else
     if (area_util_) {
 #endif
@@ -13020,7 +13020,6 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       if (imagenes[i]) {
         imagenes[i]->ms_valida = muestras >= 2 && REXCVAR_GET(fh2_nativo_msaa_persistente);
         imagenes[i]->ms_sin_resolver = (sin_resolver >> i) & 1;
-        ms_color_diferidos_ += i < 4 ? (sin_resolver >> i) & 1 : 0;
       }
     }
 #endif
@@ -13033,6 +13032,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // How much tile is loaded by loadOp = LOAD (the renderArea: smaller with fh2_nativo_area_justa).
     const uint64_t texels_abiertos = uint64_t(inicio.renderArea.extent.width) * inicio.renderArea.extent.height;
     texels_pases_ += texels_abiertos;
+#if defined(FH2_RECOMP)
+    ms_texels_ += muestras >= 2 ? texels_abiertos : 0;
+#endif
     {
       // Same criterion as the per-category GPU time: the render target's pitch decides.
       const uint32_t categoria = CategoriaDeDestino(pitch, claves);
@@ -16236,15 +16238,13 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // fh2_nativo_msaa_prof_perezosa
   std::vector<ImagenNativa*> ms_destinos_;  // targets some MSAA pass has used (a handful)
   uint64_t ms_prof_fallos_ = 0;
-  // fh2_nativo_msaa_color_perezoso: colors left unresolved, and resolved later in a pass of their own.
-  uint64_t ms_color_diferidos_ = 0, ms_color_aparte_ = 0;
   uint64_t ms_ab_fotograma_ = UINT64_MAX;
-  bool ms_ab_perezoso_ = false;
+  bool ms_ab_area_ = false;  // MsaaAreaUtil
   // Its A/B test.
   int64_t ms_ab_ventana_ = -1;
   std::chrono::steady_clock::time_point ms_ab_desde_{};
   uint64_t ms_ab_fotograma_desde_ = 0, ms_ab_dibujos_desde_ = 0, ms_ab_pases_desde_ = 0, ms_ab_1x_desde_ = 0;
-  uint64_t ms_color_diferidos_desde_ = 0, ms_color_aparte_desde_ = 0;
+  uint64_t ms_texels_ = 0, ms_texels_desde_ = 0;  // opened by MSAA passes
   int64_t ms_ab_gpu_desde_ = 0;
 #endif
   uint64_t pase_generacion_ = UINT64_MAX;
