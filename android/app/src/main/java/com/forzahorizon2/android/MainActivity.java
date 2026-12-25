@@ -1968,6 +1968,15 @@ public final class MainActivity extends AppCompatActivity {
                 tr(R.string.from_an_export_or_an_automatic),
                 false, v -> withStorageAccess(this::chooseSaveToImport));
         TextView lightingCredit = ui.footer(tr(R.string.lighting_mod_footer));
+        // The creator's name in the theme's color, as a link; the whole note answers to the tap.
+        String creator = "u/Miatazy";
+        android.text.SpannableString credit = new android.text.SpannableString(lightingCredit.getText());
+        int name = credit.toString().indexOf(creator);
+        if (name >= 0) {
+            credit.setSpan(new android.text.style.ForegroundColorSpan(Menu.ACCENT_TEXT), name, name + creator.length(),
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        lightingCredit.setText(credit);
         lightingCredit.setOnClickListener(v -> openLink("https://www.reddit.com/user/Miatazy/"));
         carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
                 GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);

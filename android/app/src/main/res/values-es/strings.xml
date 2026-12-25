@@ -387,7 +387,7 @@
     <string name="hack_description" formatted="false">Tus créditos se quedan en 999.999.999, gastes lo que gastes. Se aplica la próxima vez que se abra el juego.</string>
     <string name="hack_footer" formatted="false">El dinero va a tu partida guardada: al desactivarlo, sigue ahí. Para poder volver atrás, exporta la partida antes de activarlo.</string>
     <string name="lighting_mod_description" formatted="false">Cambia el sol, el cielo, la niebla y los colores para acercarse a la versión de Xbox One. Se aplica la próxima vez que se abra el juego.</string>
-    <string name="lighting_mod_footer" formatted="false">Mod creado por u/Miatazy en Reddit (toca para abrir el perfil). Sigue en desarrollo. Los archivos del juego y tu partida no cambian: para volver, basta con desactivarlo.</string>
+    <string name="lighting_mod_footer" formatted="false">Mod creado por u/Miatazy en Reddit. Sigue en desarrollo. Los archivos del juego y tu partida no cambian: para volver, basta con desactivarlo.</string>
     <string name="car_pack" formatted="false">Coches nuevos</string>
     <string name="car_pack_description" formatted="false">Añade los coches de un mod que descargaste (Forza Horizon 2 XE o un paquete parecido). Se aplica la próxima vez que se abra el juego.</string>
     <string name="car_pack_folder" formatted="false">Carpeta del mod</string>
