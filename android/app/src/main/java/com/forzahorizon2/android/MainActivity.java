@@ -817,7 +817,9 @@ public final class MainActivity extends AppCompatActivity {
                         worldFactorRow(GameOptions.WORLD_SHADOWS, tr(R.string.world_shadows),
                                 tr(R.string.world_shadows_description)),
                         worldFactorRow(GameOptions.WORLD_CROWD, tr(R.string.world_crowd),
-                                tr(R.string.world_crowd_description))),
+                                tr(R.string.world_crowd_description)),
+                        worldFactorRow(GameOptions.WORLD_TRAFFIC, tr(R.string.world_traffic),
+                                tr(R.string.world_traffic_description))),
                 ui.footer(tr(R.string.world_detail_footer)),
                 restoreDefaultsGroup());
     }
@@ -844,8 +846,8 @@ public final class MainActivity extends AppCompatActivity {
         Runnable show = () -> {
             float value = GameOptions.worldFactor(this, key);
             String text = (value == Math.round(value) ? String.valueOf(Math.round(value)) : String.valueOf(value)) + "x";
-            // "Reflexos" is masculine in Portuguese and Spanish; grass, shadow distance and crowd are feminine.
-            String off = GameOptions.WORLD_REFLECTIONS.equals(key) ? tr(R.string.off_masculine) : tr(R.string.off_feminine);
+            // Reflections and traffic are masculine in Portuguese and Spanish; the others are feminine.
+            String off = GameOptions.WORLD_REFLECTIONS.equals(key) || GameOptions.WORLD_TRAFFIC.equals(key) ? tr(R.string.off_masculine) : tr(R.string.off_feminine);
             readout.setText(value == 0f ? off
                     : value == 1f ? text + tr(R.string.as_on_the_xbox_360) : text);
         };
