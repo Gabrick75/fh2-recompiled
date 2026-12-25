@@ -80,8 +80,12 @@ final class GameOptions {
     // native renderer, reflections lose the live cubemap in both. Objects off would take the world away.
     static final float[] WORLD_FACTORS_OFF = {0f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f};
 
-    /** The positions of a world detail slider: WORLD_FACTORS for objects, WORLD_FACTORS_OFF for the others. */
+    // Traffic goes further: above 4x the same 14 cars, the engine's most, are kept closer (fh2_trafego.cpp).
+    static final float[] TRAFFIC_FACTORS = {0f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 8f, 16f};
+
+    /** The positions of a world detail slider: WORLD_FACTORS for objects, TRAFFIC_FACTORS, WORLD_FACTORS_OFF. */
     static float[] worldFactors(String key) {
+        if (WORLD_TRAFFIC.equals(key)) return TRAFFIC_FACTORS;
         return WORLD_OBJECTS.equals(key) ? WORLD_FACTORS : WORLD_FACTORS_OFF;
     }
     // Performance
