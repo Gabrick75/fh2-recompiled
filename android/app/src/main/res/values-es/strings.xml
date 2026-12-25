@@ -355,6 +355,8 @@
     <string name="without_msaa_the_scene_fits_whole" formatted="false">Dibuja la escena de una sola vez, en lugar de por partes: menos trabajo para el procesador (+25 %).</string>
     <string name="world_crowd">Multitud</string>
     <string name="world_crowd_description">Cuántas personas aparecen y hasta qué distancia. Es lo que más pesa en el festival. Desactivada: sin multitud, con el renderizador nativo.</string>
+    <string name="world_traffic">Tráfico</string>
+    <string name="world_traffic_description">Cuántos coches circulan por las carreteras, los que no se pueden retar a una carrera. El juego admite 14 a la vez: desde 2x las carreteras con más tráfico ya llegan a eso, y por encima reaparecen antes. 8x y 16x también los mantienen más cerca de ti, para carreteras más llenas, y solo 16x pone coches en las carreteras que el juego deja vacías, como alrededor del festival. Desactivado: carreteras vacías.</string>
     <string name="world_detail">Detalle del mundo</string>
     <string name="world_detail_footer">1x es el de Xbox 360. Por encima el mundo se ve más lleno y los FPS bajan; por debajo el juego va más rápido. Se aplica al abrir el juego; la hierba, y desactivar sombras y multitud, con el renderizador nativo.</string>
     <string name="world_grass">Hierba</string>

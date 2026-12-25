@@ -71,6 +71,7 @@ final class GameOptions {
     static final String WORLD_REFLECTIONS = "world_reflections";  // fh2_mundo_reflexos
     static final String WORLD_SHADOWS = "world_shadows";          // fh2_mundo_sombras
     static final String WORLD_CROWD = "world_crowd";              // fh2_mundo_multidao
+    static final String WORLD_TRAFFIC = "world_traffic";          // fh2_mundo_trafego (fh2_trafego.cpp)
     // fh2_nativo_msaa_a2c (native, with MSAA): foliage with real alpha to coverage, soft but grainy ("flour") on
     // phones; off by default (the alpha test)
     static final String FOLIAGE_COVERAGE = "foliage_coverage";
@@ -79,8 +80,12 @@ final class GameOptions {
     // native renderer, reflections lose the live cubemap in both. Objects off would take the world away.
     static final float[] WORLD_FACTORS_OFF = {0f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f};
 
-    /** The positions of a world detail slider: WORLD_FACTORS for objects, WORLD_FACTORS_OFF for the others. */
+    // Traffic goes further: above 4x the same 14 cars, the engine's most, are kept closer (fh2_trafego.cpp).
+    static final float[] TRAFFIC_FACTORS = {0f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 8f, 16f};
+
+    /** The positions of a world detail slider: WORLD_FACTORS for objects, TRAFFIC_FACTORS, WORLD_FACTORS_OFF. */
     static float[] worldFactors(String key) {
+        if (WORLD_TRAFFIC.equals(key)) return TRAFFIC_FACTORS;
         return WORLD_OBJECTS.equals(key) ? WORLD_FACTORS : WORLD_FACTORS_OFF;
     }
     // Performance
@@ -176,7 +181,8 @@ final class GameOptions {
             case WORLD_OBJECTS:
             case WORLD_REFLECTIONS:
             case WORLD_SHADOWS:
-            case WORLD_CROWD: return "1";  // the Xbox 360's
+            case WORLD_CROWD:
+            case WORLD_TRAFFIC: return "1";  // the Xbox 360's
             case DRIVER: return "";
             case VOLUME: return "100";
             case VIBRATION_PHONE: return "true";
@@ -241,7 +247,7 @@ final class GameOptions {
     // hidden ones too, but the imported GPU driver.
     private static final String[] RESTORABLE = {RENDERER, RENDER_SCALE, FPS, ANTI_ALIASING, MSAA_SAMPLES, FXAA_QUALITY,
             SCALING, SHARPNESS, FSR_MODE, ANISOTROPIC, SHADOWS, SHADOW_DISTANCE, CAR_REFLECTIONS, SHADOW_MAP_SCALE,
-            WORLD_GRASS, WORLD_OBJECTS, WORLD_REFLECTIONS, WORLD_SHADOWS, WORLD_CROWD, FOLIAGE_COVERAGE, ONE_PASS, RESOLVE_SHORTCUT, ASYNC_SHADERS, LAZY_COMPOSITE, STEP_PACING, PIN_THREADS, JOGO_RAPIDO, PRESENT_THREAD, FRAME_GEN, PERFORMANCE_HINTS,
+            WORLD_GRASS, WORLD_OBJECTS, WORLD_REFLECTIONS, WORLD_SHADOWS, WORLD_CROWD, WORLD_TRAFFIC, FOLIAGE_COVERAGE, ONE_PASS, RESOLVE_SHORTCUT, ASYNC_SHADERS, LAZY_COMPOSITE, STEP_PACING, PIN_THREADS, JOGO_RAPIDO, PRESENT_THREAD, FRAME_GEN, PERFORMANCE_HINTS,
             VERTEX_CACHE, INDEX_CACHE, VERTEX_NO_WAIT, EXACT_TARGETS, REFLECTION_MIPS, TIGHT_AREA, REFLECTION_STAGGER, TURBO};
 
     /** The Graphics and Performance options back to their defaults (defaultOf, flag): the stored values go. */
@@ -628,6 +634,7 @@ final class GameOptions {
         args.add("--fh2_mundo_reflexos=" + worldFactor(context, WORLD_REFLECTIONS));
         args.add("--fh2_mundo_sombras=" + worldFactor(context, WORLD_SHADOWS));
         args.add("--fh2_mundo_multidao=" + worldFactor(context, WORLD_CROWD));
+        args.add("--fh2_mundo_trafego=" + worldFactor(context, WORLD_TRAFFIC));
         GameLanguage language = gameLanguage(context);
         args.add("--user_language=" + language.language);
         args.add("--user_country=" + language.country);
