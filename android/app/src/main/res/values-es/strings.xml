@@ -387,11 +387,7 @@
     <string name="hack_description" formatted="false">Tus créditos se quedan en 999.999.999, gastes lo que gastes. Se aplica la próxima vez que se abra el juego.</string>
     <string name="hack_footer" formatted="false">El dinero va a tu partida guardada: al desactivarlo, sigue ahí. Para poder volver atrás, exporta la partida antes de activarlo.</string>
     <string name="lighting_mod_description" formatted="false">Cambia el sol, el cielo, la niebla y los colores para acercarse a la versión de Xbox One. Se aplica la próxima vez que se abra el juego.</string>
-    <string name="lighting_mod_choose" formatted="false">Elegir el .zip del mod</string>
-    <string name="lighting_mod_installed" formatted="false">Instalado. Toca para usar otra versión.</string>
-    <string name="lighting_mod_done" formatted="false">Xbox One Lighting instalado y activado</string>
-    <string name="lighting_mod_footer" formatted="false">FH2 Xbox One Lighting lo hace la comunidad, sigue en desarrollo y no forma parte de esta app. Los archivos del juego y tu partida no cambian: para volver, basta con desactivarlo.</string>
-    <string name="lighting_mod_invalid" formatted="false">Este archivo no es el mod de iluminación: debe ser el .zip con la carpeta Anthem dentro.</string>
+    <string name="lighting_mod_footer" formatted="false">FH2 Xbox One Lighting lo hace la comunidad y sigue en desarrollo. Los archivos del juego y tu partida no cambian: para volver, basta con desactivarlo.</string>
     <string name="car_pack" formatted="false">Coches nuevos</string>
     <string name="car_pack_description" formatted="false">Añade los coches de un mod que descargaste (Forza Horizon 2 XE o un paquete parecido). Se aplica la próxima vez que se abra el juego.</string>
     <string name="car_pack_folder" formatted="false">Carpeta del mod</string>

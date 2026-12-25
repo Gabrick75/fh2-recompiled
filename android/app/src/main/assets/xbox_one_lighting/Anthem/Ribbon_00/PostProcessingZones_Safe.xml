@@ -1,0 +1,457 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<PostProcessingZones>
+		<PostProcessingZone Name="AmalfiCoast" NumTriangles="11" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="10996.4" posZ="-6064.4"/>
+				<PostProcessingZoneTrianglePoint posX="9021.54" posZ="-8848.08"/>
+				<PostProcessingZoneTrianglePoint posX="10963.9" posZ="-8282.61"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="9021.54" posZ="-8848.08"/>
+				<PostProcessingZoneTrianglePoint posX="6434.69" posZ="-6654.48"/>
+				<PostProcessingZoneTrianglePoint posX="6313.15" posZ="-9358.43"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4419.68" posZ="-9170.44"/>
+				<PostProcessingZoneTrianglePoint posX="5578.59" posZ="-6612.79"/>
+				<PostProcessingZoneTrianglePoint posX="4733.21" posZ="-6378.03"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="10996.4" posZ="-6064.4"/>
+				<PostProcessingZoneTrianglePoint posX="6434.69" posZ="-6654.48"/>
+				<PostProcessingZoneTrianglePoint posX="9021.54" posZ="-8848.08"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6313.15" posZ="-9358.43"/>
+				<PostProcessingZoneTrianglePoint posX="5578.59" posZ="-6612.79"/>
+				<PostProcessingZoneTrianglePoint posX="4419.68" posZ="-9170.44"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6434.69" posZ="-6654.48"/>
+				<PostProcessingZoneTrianglePoint posX="5578.59" posZ="-6612.79"/>
+				<PostProcessingZoneTrianglePoint posX="6313.15" posZ="-9358.43"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4733.21" posZ="-6378.03"/>
+				<PostProcessingZoneTrianglePoint posX="2780.05" posZ="-7914.09"/>
+				<PostProcessingZoneTrianglePoint posX="4419.68" posZ="-9170.44"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4338.35" posZ="-5992.84"/>
+				<PostProcessingZoneTrianglePoint posX="2780.05" posZ="-7914.09"/>
+				<PostProcessingZoneTrianglePoint posX="4733.21" posZ="-6378.03"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4151.8" posZ="-5989.4"/>
+				<PostProcessingZoneTrianglePoint posX="2780.05" posZ="-7914.09"/>
+				<PostProcessingZoneTrianglePoint posX="4338.35" posZ="-5992.84"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3469.69" posZ="-6551.61"/>
+				<PostProcessingZoneTrianglePoint posX="2780.05" posZ="-7914.09"/>
+				<PostProcessingZoneTrianglePoint posX="4151.8" posZ="-5989.4"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="2780.05" posZ="-7914.09"/>
+				<PostProcessingZoneTrianglePoint posX="3469.69" posZ="-6551.61"/>
+				<PostProcessingZoneTrianglePoint posX="2743.32" posZ="-7646.84"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+		<PostProcessingZone Name="Tuscany" NumTriangles="27" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6152.34" posZ="-2186.59"/>
+				<PostProcessingZoneTrianglePoint posX="4486.69" posZ="-2151.22"/>
+				<PostProcessingZoneTrianglePoint posX="5968.77" posZ="-5146.51"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+				<PostProcessingZoneTrianglePoint posX="4240.92" posZ="-5939.49"/>
+				<PostProcessingZoneTrianglePoint posX="5416.23" posZ="-6075.76"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5566.26" posZ="-6691.21"/>
+				<PostProcessingZoneTrianglePoint posX="6204.53" posZ="-6330.08"/>
+				<PostProcessingZoneTrianglePoint posX="5585.86" posZ="-6298.86"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4486.69" posZ="-2151.22"/>
+				<PostProcessingZoneTrianglePoint posX="3712.96" posZ="-2027.89"/>
+				<PostProcessingZoneTrianglePoint posX="5968.77" posZ="-5146.51"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4658.82" posZ="-6459.96"/>
+				<PostProcessingZoneTrianglePoint posX="5585.83" posZ="-6298.26"/>
+				<PostProcessingZoneTrianglePoint posX="5416.23" posZ="-6075.76"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6439.92" posZ="-6716.31"/>
+				<PostProcessingZoneTrianglePoint posX="6880.13" posZ="-6080.93"/>
+				<PostProcessingZoneTrianglePoint posX="6204.53" posZ="-6330.08"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5566.26" posZ="-6691.21"/>
+				<PostProcessingZoneTrianglePoint posX="6439.92" posZ="-6716.31"/>
+				<PostProcessingZoneTrianglePoint posX="6204.53" posZ="-6330.08"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4271.33" posZ="-5481.53"/>
+				<PostProcessingZoneTrianglePoint posX="4240.92" posZ="-5939.49"/>
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4240.92" posZ="-5939.49"/>
+				<PostProcessingZoneTrianglePoint posX="4297.03" posZ="-6051.82"/>
+				<PostProcessingZoneTrianglePoint posX="5416.23" posZ="-6075.76"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6439.92" posZ="-6716.31"/>
+				<PostProcessingZoneTrianglePoint posX="7001.97" posZ="-6649.83"/>
+				<PostProcessingZoneTrianglePoint posX="6880.13" posZ="-6080.93"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4297.03" posZ="-6051.82"/>
+				<PostProcessingZoneTrianglePoint posX="4658.82" posZ="-6459.96"/>
+				<PostProcessingZoneTrianglePoint posX="5416.23" posZ="-6075.76"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5968.77" posZ="-5146.51"/>
+				<PostProcessingZoneTrianglePoint posX="3712.96" posZ="-2027.89"/>
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3712.96" posZ="-2027.89"/>
+				<PostProcessingZoneTrianglePoint posX="3461.8" posZ="-2107.15"/>
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3058.54" posZ="-2854.3"/>
+				<PostProcessingZoneTrianglePoint posX="2958.74" posZ="-3014.81"/>
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+				<PostProcessingZoneTrianglePoint posX="2958.74" posZ="-3014.81"/>
+				<PostProcessingZoneTrianglePoint posX="4271.33" posZ="-5481.53"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3461.8" posZ="-2107.15"/>
+				<PostProcessingZoneTrianglePoint posX="3058.54" posZ="-2854.3"/>
+				<PostProcessingZoneTrianglePoint posX="5452.66" posZ="-5528.75"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="11013.7" posZ="-6117.87"/>
+				<PostProcessingZoneTrianglePoint posX="7399.07" posZ="-5426.26"/>
+				<PostProcessingZoneTrianglePoint posX="7404.78" posZ="-5809.49"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5968.77" posZ="-5146.51"/>
+				<PostProcessingZoneTrianglePoint posX="6709.76" posZ="-5174.35"/>
+				<PostProcessingZoneTrianglePoint posX="11040.7" posZ="-2420.09"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="11040.7" posZ="-2420.09"/>
+				<PostProcessingZoneTrianglePoint posX="7399.07" posZ="-5426.26"/>
+				<PostProcessingZoneTrianglePoint posX="11013.7" posZ="-6117.87"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6709.76" posZ="-5174.35"/>
+				<PostProcessingZoneTrianglePoint posX="7399.07" posZ="-5426.26"/>
+				<PostProcessingZoneTrianglePoint posX="11040.7" posZ="-2420.09"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="11013.7" posZ="-6117.87"/>
+				<PostProcessingZoneTrianglePoint posX="7404.78" posZ="-5809.49"/>
+				<PostProcessingZoneTrianglePoint posX="6880.13" posZ="-6080.93"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6152.34" posZ="-2186.59"/>
+				<PostProcessingZoneTrianglePoint posX="5968.77" posZ="-5146.51"/>
+				<PostProcessingZoneTrianglePoint posX="11040.7" posZ="-2420.09"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="11013.7" posZ="-6117.87"/>
+				<PostProcessingZoneTrianglePoint posX="6880.13" posZ="-6080.93"/>
+				<PostProcessingZoneTrianglePoint posX="7001.97" posZ="-6649.83"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6204.53" posZ="-6330.08"/>
+				<PostProcessingZoneTrianglePoint posX="5585.83" posZ="-6298.26"/>
+				<PostProcessingZoneTrianglePoint posX="5585.86" posZ="-6298.86"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4658.82" posZ="-6459.96"/>
+				<PostProcessingZoneTrianglePoint posX="5585.86" posZ="-6298.86"/>
+				<PostProcessingZoneTrianglePoint posX="5585.83" posZ="-6298.26"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="7404.78" posZ="-5809.49"/>
+				<PostProcessingZoneTrianglePoint posX="7404.78" posZ="-5809.49"/>
+				<PostProcessingZoneTrianglePoint posX="6880.13" posZ="-6080.93"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4658.82" posZ="-6459.96"/>
+				<PostProcessingZoneTrianglePoint posX="5566.26" posZ="-6691.21"/>
+				<PostProcessingZoneTrianglePoint posX="5585.86" posZ="-6298.86"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+		<PostProcessingZone Name="Festival" NumTriangles="7" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="7444.53" posZ="-5878.91"/>
+				<PostProcessingZoneTrianglePoint posX="7508.02" posZ="-5358.74"/>
+				<PostProcessingZoneTrianglePoint posX="6755.35" posZ="-5077.04"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6902.31" posZ="-6149.74"/>
+				<PostProcessingZoneTrianglePoint posX="5920.62" posZ="-5047.58"/>
+				<PostProcessingZoneTrianglePoint posX="6176.87" posZ="-6413.13"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6755.35" posZ="-5077.04"/>
+				<PostProcessingZoneTrianglePoint posX="5920.62" posZ="-5047.58"/>
+				<PostProcessingZoneTrianglePoint posX="6902.31" posZ="-6149.74"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5920.62" posZ="-5047.58"/>
+				<PostProcessingZoneTrianglePoint posX="5360.43" posZ="-5486.49"/>
+				<PostProcessingZoneTrianglePoint posX="5318.45" posZ="-6128.93"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5519.25" posZ="-6377.34"/>
+				<PostProcessingZoneTrianglePoint posX="6176.87" posZ="-6413.13"/>
+				<PostProcessingZoneTrianglePoint posX="5920.62" posZ="-5047.58"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="6902.31" posZ="-6149.74"/>
+				<PostProcessingZoneTrianglePoint posX="7444.53" posZ="-5878.91"/>
+				<PostProcessingZoneTrianglePoint posX="6755.35" posZ="-5077.04"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="5920.62" posZ="-5047.58"/>
+				<PostProcessingZoneTrianglePoint posX="5318.45" posZ="-6128.93"/>
+				<PostProcessingZoneTrianglePoint posX="5519.25" posZ="-6377.34"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+		<PostProcessingZone Name="CoteDAzureInland" NumTriangles="21" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="2038.06" posZ="-5729.4"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+				<PostProcessingZoneTrianglePoint posX="-247.73" posZ="-5320.09"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-255.955" posZ="-5320.39"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+				<PostProcessingZoneTrianglePoint posX="-1820.63" posZ="-3501.58"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4346.92" posZ="-5468.54"/>
+				<PostProcessingZoneTrianglePoint posX="3100.08" posZ="-3153.34"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-4460.91" posZ="-5229.43"/>
+				<PostProcessingZoneTrianglePoint posX="-1820.63" posZ="-3501.58"/>
+				<PostProcessingZoneTrianglePoint posX="-4452.3" posZ="-3075.11"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-257.038" posZ="-5320.43"/>
+				<PostProcessingZoneTrianglePoint posX="-1820.63" posZ="-3501.58"/>
+				<PostProcessingZoneTrianglePoint posX="-4460.91" posZ="-5229.43"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3472.51" posZ="-6480.4"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+				<PostProcessingZoneTrianglePoint posX="2038.06" posZ="-5729.4"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-254.936" posZ="-5320.67"/>
+				<PostProcessingZoneTrianglePoint posX="-4448.75" posZ="-6464.02"/>
+				<PostProcessingZoneTrianglePoint posX="-258.958" posZ="-5322.98"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-258.958" posZ="-5322.98"/>
+				<PostProcessingZoneTrianglePoint posX="-4448.75" posZ="-6464.02"/>
+				<PostProcessingZoneTrianglePoint posX="-3647.51" posZ="-7125.04"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-254.936" posZ="-5320.67"/>
+				<PostProcessingZoneTrianglePoint posX="-255.955" posZ="-5320.39"/>
+				<PostProcessingZoneTrianglePoint posX="-257.038" posZ="-5320.43"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-254.936" posZ="-5320.67"/>
+				<PostProcessingZoneTrianglePoint posX="-254.642" posZ="-5320.35"/>
+				<PostProcessingZoneTrianglePoint posX="-255.955" posZ="-5320.39"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-247.735" posZ="-5320.09"/>
+				<PostProcessingZoneTrianglePoint posX="-254.642" posZ="-5320.35"/>
+				<PostProcessingZoneTrianglePoint posX="-254.936" posZ="-5320.67"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3100.08" posZ="-3153.34"/>
+				<PostProcessingZoneTrianglePoint posX="2899.83" posZ="-3080.13"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4309.53" posZ="-5951.8"/>
+				<PostProcessingZoneTrianglePoint posX="4346.92" posZ="-5468.54"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4309.53" posZ="-5951.8"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+				<PostProcessingZoneTrianglePoint posX="3641.74" posZ="-6495.71"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3641.74" posZ="-6495.71"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+				<PostProcessingZoneTrianglePoint posX="3472.51" posZ="-6480.4"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+				<PostProcessingZoneTrianglePoint posX="-254.642" posZ="-5320.35"/>
+				<PostProcessingZoneTrianglePoint posX="-247.73" posZ="-5320.09"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-255.955" posZ="-5320.39"/>
+				<PostProcessingZoneTrianglePoint posX="-254.642" posZ="-5320.35"/>
+				<PostProcessingZoneTrianglePoint posX="1755.47" posZ="-3438.24"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-257.038" posZ="-5320.43"/>
+				<PostProcessingZoneTrianglePoint posX="-255.955" posZ="-5320.39"/>
+				<PostProcessingZoneTrianglePoint posX="-1820.63" posZ="-3501.58"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-254.936" posZ="-5320.67"/>
+				<PostProcessingZoneTrianglePoint posX="-4460.91" posZ="-5229.43"/>
+				<PostProcessingZoneTrianglePoint posX="-4448.75" posZ="-6464.02"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-254.642" posZ="-5320.35"/>
+				<PostProcessingZoneTrianglePoint posX="-247.735" posZ="-5320.09"/>
+				<PostProcessingZoneTrianglePoint posX="-247.73" posZ="-5320.09"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-254.936" posZ="-5320.67"/>
+				<PostProcessingZoneTrianglePoint posX="-257.038" posZ="-5320.43"/>
+				<PostProcessingZoneTrianglePoint posX="-4460.91" posZ="-5229.43"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+		<PostProcessingZone Name="Provence" NumTriangles="9" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+				<PostProcessingZoneTrianglePoint posX="1804.61" posZ="-3540.45"/>
+				<PostProcessingZoneTrianglePoint posX="2893.17" posZ="-3191.41"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-4484.44" posZ="-990.746"/>
+				<PostProcessingZoneTrianglePoint posX="-1854.86" posZ="-3617.58"/>
+				<PostProcessingZoneTrianglePoint posX="-2763.38" posZ="-549.465"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-1854.86" posZ="-3617.58"/>
+				<PostProcessingZoneTrianglePoint posX="1804.61" posZ="-3540.45"/>
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-2763.38" posZ="-549.465"/>
+				<PostProcessingZoneTrianglePoint posX="-1854.86" posZ="-3617.58"/>
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+				<PostProcessingZoneTrianglePoint posX="2893.17" posZ="-3191.41"/>
+				<PostProcessingZoneTrianglePoint posX="3090.81" posZ="-3048.12"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+				<PostProcessingZoneTrianglePoint posX="3090.81" posZ="-3048.12"/>
+				<PostProcessingZoneTrianglePoint posX="3542.33" posZ="-2154.05"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+				<PostProcessingZoneTrianglePoint posX="3551.48" posZ="-1977.67"/>
+				<PostProcessingZoneTrianglePoint posX="2414.8" posZ="-521.391"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="351.984" posZ="-448.086"/>
+				<PostProcessingZoneTrianglePoint posX="3542.33" posZ="-2154.05"/>
+				<PostProcessingZoneTrianglePoint posX="3551.48" posZ="-1977.67"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-4484.44" posZ="-990.746"/>
+				<PostProcessingZoneTrianglePoint posX="-4509.96" posZ="-3167.05"/>
+				<PostProcessingZoneTrianglePoint posX="-1854.86" posZ="-3617.58"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+		<PostProcessingZone Name="Foothills" NumTriangles="7" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="2363.01" posZ="-626.788"/>
+				<PostProcessingZoneTrianglePoint posX="3474.95" posZ="-2033.92"/>
+				<PostProcessingZoneTrianglePoint posX="3035.14" posZ="979.791"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="7586.36" posZ="1286.28"/>
+				<PostProcessingZoneTrianglePoint posX="10989.8" posZ="-2541.13"/>
+				<PostProcessingZoneTrianglePoint posX="10998.4" posZ="916.769"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3637.87" posZ="-2122.36"/>
+				<PostProcessingZoneTrianglePoint posX="4487.48" posZ="-2262.22"/>
+				<PostProcessingZoneTrianglePoint posX="7586.36" posZ="1286.28"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="7586.36" posZ="1286.28"/>
+				<PostProcessingZoneTrianglePoint posX="6153.01" posZ="-2314.19"/>
+				<PostProcessingZoneTrianglePoint posX="10989.8" posZ="-2541.13"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="4487.48" posZ="-2262.22"/>
+				<PostProcessingZoneTrianglePoint posX="6153.01" posZ="-2314.19"/>
+				<PostProcessingZoneTrianglePoint posX="7586.36" posZ="1286.28"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3637.87" posZ="-2122.36"/>
+				<PostProcessingZoneTrianglePoint posX="7586.36" posZ="1286.28"/>
+				<PostProcessingZoneTrianglePoint posX="3035.14" posZ="979.791"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3474.95" posZ="-2033.92"/>
+				<PostProcessingZoneTrianglePoint posX="3637.87" posZ="-2122.36"/>
+				<PostProcessingZoneTrianglePoint posX="3035.14" posZ="979.791"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+		<PostProcessingZone Name="CoteDAzureCoast" NumTriangles="6" BloomTemplate="Redrock" ColorGradingMap="Amalfi.dds" ColorGradingMapNight="Reservoir.dds" ColorSettings="Bright" Fog="LightFog" VignetteTop="Reservoir" VignetteBottom="ReservoirBottom" LerpTime="5.0">
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-3640.59" posZ="-7004.49"/>
+				<PostProcessingZoneTrianglePoint posX="-2163.15" posZ="-7819.64"/>
+				<PostProcessingZoneTrianglePoint posX="2038.0" posZ="-5631.17"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3534.05" posZ="-6399.46"/>
+				<PostProcessingZoneTrianglePoint posX="-2163.15" posZ="-7819.64"/>
+				<PostProcessingZoneTrianglePoint posX="2429.03" posZ="-7780.25"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="-292.598" posZ="-5207.24"/>
+				<PostProcessingZoneTrianglePoint posX="-3640.59" posZ="-7004.49"/>
+				<PostProcessingZoneTrianglePoint posX="2038.0" posZ="-5631.17"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="3534.05" posZ="-6399.46"/>
+				<PostProcessingZoneTrianglePoint posX="2429.03" posZ="-7780.25"/>
+				<PostProcessingZoneTrianglePoint posX="3558.25" posZ="-6596.36"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="2429.03" posZ="-7780.25"/>
+				<PostProcessingZoneTrianglePoint posX="2809.28" posZ="-7705.64"/>
+				<PostProcessingZoneTrianglePoint posX="3558.25" posZ="-6596.36"/>
+			</PostProcessingZoneTriangle>
+			<PostProcessingZoneTriangle >
+				<PostProcessingZoneTrianglePoint posX="2038.0" posZ="-5631.17"/>
+				<PostProcessingZoneTrianglePoint posX="-2163.15" posZ="-7819.64"/>
+				<PostProcessingZoneTrianglePoint posX="3534.05" posZ="-6399.46"/>
+			</PostProcessingZoneTriangle>
+		</PostProcessingZone>
+</PostProcessingZones>

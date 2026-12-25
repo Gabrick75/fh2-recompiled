@@ -609,10 +609,8 @@ final class GameOptions {
         // The FPS limit is the guest vblank rate (fpsLimit).
         args.add("--video_mode_refresh_rate=" + vblankRate(context));
         args.add("--fh2_hack=" + flag(context, HACK));
-        File lighting = LightingMod.installed(context);
-        if (flag(context, LIGHTING_MOD) && lighting != null) {
-            args.add("--fh2_iluminacao_pasta=" + lighting.getAbsolutePath());
-        }
+        File lighting = flag(context, LIGHTING_MOD) ? LightingMod.folder(context) : null;
+        if (lighting != null) args.add("--fh2_iluminacao_pasta=" + lighting.getAbsolutePath());
         // Only with a folder: the cvar parser aborts on an empty value.
         String cars = get(context, CAR_PACK_FOLDER);
         if (flag(context, CAR_PACK) && !cars.isEmpty()) {

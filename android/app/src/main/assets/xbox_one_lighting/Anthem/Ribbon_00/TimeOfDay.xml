@@ -1,0 +1,22 @@
+
+<posteffects>
+  <bloom bloomCutoff="1.500000" bloomScale="1.000000" bloomPersist="1.988691" bloomLowerGradient="0.205715" bloomUpperGradient="2.004792" bloomWeights0="1.000000" bloomWeights1="1.000000" bloomWeights2="1.000000" bloomWeights3="1.000000" bloomWeights4="1.000000"/>
+  <motionBlur motionBlurAmount="0.500000"/>
+  <dof dofFocalDistance="4.000000" dofFocalLength="0.000000" dofFocalMaxBlur="0.000000"/>
+  <desat desaturateAmount="1.000000"/>
+  <desatLuminosity c0="1.000000" c1="1.000000" c2="1.000000" c3="0.000000"/>
+  <desatPostMod c0="1.000000" c1="1.000000" c2="1.000000" c3="0.000000"/>
+  <tonemapDelay val="0.075000"/>
+  <cameraExposureRange minval="-2.000000" maxval="6.000000"/>
+  <toneAdaptiveExposure key_extraDark="0.000000" key_dark="4.000000" key_light="13.000000" key_extraLight="65.000000" exp_extraDark="1.300000" exp_dark="0.437000" exp_light="0.001000" exp_extraLight="-0.800000"/>
+  <filmicTone white="1.000000" shoulderStrength="0.900000" linearStrength="0.038000" linearAngle="0.634000" toeStrength="0.220000" toeNumerator="0.003000" toeDenominator="0.107000" exposure="0.310000"/>
+  <vignette vignetteAngle="0.000000" vignettePower="3.000000"/>
+  <vignettePos x0="0.000000" y0="0.000000" z0="0.000000" w0="0.000000"/>
+  <vignetteScale x0="1.000000" y0="1.000000" z0="0.000000" w0="0.000000"/>
+  <vignetteColor c0="0.000000" c1="0.000000" c2="0.000000" c3="0.000000"/>
+  <lightrays enabled="1" reducedRes="1" debug="0" sunAnglePower="0.000000" intensity="0.007171" lengthScale="1.000000" depthMultiplier="1.300000"/>
+  <lightraysSunpos x0="-657.917175" y0="9566.147461" z0="2838.303223" w0="-0.000000"/>
+  <lightraysColour c0="1.00" c1="0.75" c2="0.22" c3="0.000000"/>
+  <brightness value="1.000000"/>
+  <contrast value="1.000000"/>
+</posteffects>
