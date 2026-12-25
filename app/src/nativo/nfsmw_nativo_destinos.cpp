@@ -4888,6 +4888,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       return;
     }
     Imagen& repuesto = frontales_imagenes_[size_t(libre)].imagen;
+#if defined(FH2_RECOMP)
+    Fh2ResolverMs(destino.imagen);  // its content stays with that image, for the front buffer
+#endif
     std::swap(destino.imagen, repuesto.imagen);
     std::swap(destino.memoria, repuesto.memoria);
     std::swap(destino.vista, repuesto.vista);
@@ -4975,6 +4978,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     }
 #if defined(FH2_RECOMP)
     Fh2AplicarBorrado(*origen);  // the output samples it
+    Fh2ResolverMs(origen->imagen);
 #endif
     return origen;
   }
@@ -5360,10 +5364,10 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     }
   }
 
-  // fh2_nativo_msaa_prof_perezosa: a depth target whose last MSAA pass did not resolve its depth gets it now. After
-  // the held clear, which replaces that depth.
-  void Fh2ResolverProfundidad(VkImage vk) {
-    if (dibujos_) dibujos_->ResolverProfundidadPendiente(vk);
+  // fh2_nativo_msaa_prof_perezosa and fh2_nativo_msaa_color_perezoso: a target whose last MSAA pass did not resolve
+  // it gets it now. After the held clear, which replaces that content.
+  void Fh2ResolverMs(VkImage vk) {
+    if (dibujos_) dibujos_->ResolverMsPendiente(vk);
   }
 
   // Every image copy and blit of this file goes through these: a render target with a held clear gets it first.
@@ -5371,16 +5375,16 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                        uint32_t n, const VkImageCopy* regiones) {
     Fh2AplicarBorradoDe(origen);
     Fh2AplicarBorradoDe(destino);
-    Fh2ResolverProfundidad(origen);
-    Fh2ResolverProfundidad(destino);
+    Fh2ResolverMs(origen);
+    Fh2ResolverMs(destino);
     copiar_imagen_(cmd, origen, lo, destino, ld, n, regiones);
   }
   void Fh2Blit(VkCommandBuffer cmd, VkImage origen, VkImageLayout lo, VkImage destino, VkImageLayout ld, uint32_t n,
                const VkImageBlit* regiones, VkFilter filtro) {
     Fh2AplicarBorradoDe(origen);
     Fh2AplicarBorradoDe(destino);
-    Fh2ResolverProfundidad(origen);
-    Fh2ResolverProfundidad(destino);
+    Fh2ResolverMs(origen);
+    Fh2ResolverMs(destino);
     blit_(cmd, origen, lo, destino, ld, n, regiones, filtro);
   }
 
@@ -5972,7 +5976,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     }
 #if defined(FH2_RECOMP)
     Fh2AplicarBorrado(destino);  // its content goes to the texture: with the clear it was asked for
-    Fh2ResolverProfundidad(destino.imagen);
+    Fh2ResolverMs(destino.imagen);
 #endif
     // ZCULL safety net. If the render target was created without TRANSFER_DST (so it can have a ZCULL
     // plane), swapping it would put it in the resolved texture's place, which does receive copies: an
@@ -6309,6 +6313,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                           uint32_t h, float escala, float maximo) {
     if (!destino.fh2_almacenamiento || origen.vista == VK_NULL_HANDLE || destino.vista == VK_NULL_HANDLE) return false;
     Fh2AplicarBorrado(origen);
+    Fh2ResolverMs(origen.imagen);
     const VkPipeline pipeline = Fh2PipelineEscala(destino.formato);
     if (pipeline == VK_NULL_HANDLE) return false;
     if (fh2_escala_pool_ == VK_NULL_HANDLE) {
@@ -6444,7 +6449,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                                 uint32_t alto_tex) {
     if (!Fh2PreparaEmpaquetado() || !Grabar()) return;
     Fh2AplicarBorrado(profundidad);
-    Fh2ResolverProfundidad(profundidad.imagen);
+    Fh2ResolverMs(profundidad.imagen);
     Imagen& destino = fh2_empaquetadas_[base];
     if (destino.imagen != VK_NULL_HANDLE && (destino.ancho != ancho_tex || destino.alto != alto_tex)) {
       EnviarTrabajo(true);
@@ -6943,7 +6948,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   void Destruir(Imagen& imagen) {
 #if defined(FH2_RECOMP)
     imagen.fh2_borrar = false;  // its held clear goes with it
-    if (dibujos_) dibujos_->OlvidarProfundidadPendiente(&imagen);
+    if (dibujos_) dibujos_->OlvidarMsPendiente(&imagen);
     fh2_por_borrar_.erase(std::remove(fh2_por_borrar_.begin(), fh2_por_borrar_.end(), &imagen), fh2_por_borrar_.end());
 #endif
     SoltarReferencias(imagen);

@@ -348,9 +348,23 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_borrar_entera, true, "FH2",
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_prof_perezosa, true, "FH2",
                     "Native renderer: with persistent MSAA, a pass resolves its depth only if something reads it "
                     "(false = every MSAA pass resolves it)");
-REXCVAR_DEFINE_INT32(fh2_nativo_msaa_prof_perezosa_alternar_s, 0, "FH2",
-                     "Test: alternate fh2_nativo_msaa_prof_perezosa every this many seconds, logged ('MSAA "
-                     "profundidad A/B'); 0 = use the cvar");
+// The game ends most scene passes copying the color and clearing it: the copy reads the 1x image, the clear replaces
+// the samples, and nobody ever loads the ones the pass stored. The store is decided when the pass opens, before that is
+// known, so it goes by history: a pass (by its order on the target within the frame) whose color samples nothing loaded
+// in the last frames does not store them. If a later pass does need them it goes 1x over the resolved image, which is
+// always right: that frame loses antialiasing from there to the next clear, and that pass stores again for a while.
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_sin_guardar, false, "FH2",
+                    "Native renderer: with persistent MSAA, a pass does not store its color samples if in the last "
+                    "frames nothing loaded them (false = every MSAA pass stores them)");
+// The other passes, the ones whose samples the next pass does load, were closed by a depth copy or a change of target:
+// their resolved color is replaced before anyone reads it. Same mechanism as fh2_nativo_msaa_prof_perezosa.
+REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_color_perezoso, false, "FH2",
+                    "Native renderer: with persistent MSAA, a pass resolves its color only if something reads it "
+                    "(false = every MSAA pass resolves it)");
+REXCVAR_DEFINE_INT32(fh2_nativo_msaa_color_alternar_s, 0, "FH2",
+                     "Test: alternate neither, fh2_nativo_msaa_color_sin_guardar, neither, "
+                     "fh2_nativo_msaa_color_perezoso every this many seconds, logged ('MSAA color A/B'); 0 = use the "
+                     "cvars");
 REXCVAR_DEFINE_BOOL(fh2_nativo_msaa_a2c, false, "FH2",
                     "Native renderer: with MSAA, foliage, fences and crowd use real alpha to coverage instead of the "
                     "alpha test (softer edges, but grainy bushes on phones)")
@@ -7008,48 +7022,58 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   }
 
 #if defined(FH2_RECOMP)
-  // fh2_nativo_msaa_prof_perezosa, see ImagenNativa::ms_sin_resolver.
-  void ResolverProfundidadPendiente(VkImage vk) override {
-    for (ImagenNativa* img : ms_profundidades_) {
+  // fh2_nativo_msaa_prof_perezosa and fh2_nativo_msaa_color_perezoso, see ImagenNativa::ms_sin_resolver.
+  void ResolverMsPendiente(VkImage vk) override {
+    for (ImagenNativa* img : ms_destinos_) {
       if (img->imagen == vk) {
-        AnotarLecturaProfundidad(*img);
-        ResolverProfundidad(*img);
+        AnotarLecturaMs(*img);
+        ResolverMs(*img);
         return;
       }
     }
   }
-  void OlvidarProfundidadPendiente(const ImagenNativa* imagen) override {
-    ms_profundidades_.erase(std::remove(ms_profundidades_.begin(), ms_profundidades_.end(), imagen),
-                            ms_profundidades_.end());
+  void OlvidarMsPendiente(const ImagenNativa* imagen) override {
+    ms_destinos_.erase(std::remove(ms_destinos_.begin(), ms_destinos_.end(), imagen),
+                            ms_destinos_.end());
   }
 
-  // The 1x depth is being read after its last MSAA pass: that pass should resolve it next frame.
-  static void AnotarLecturaProfundidad(ImagenNativa& img) {
+  // The 1x image is being read after its last MSAA pass: that pass should resolve it next frame.
+  static void AnotarLecturaMs(ImagenNativa& img) {
     if (img.ms_orden) {
       img.ms_leidas |= uint64_t(1) << std::min(img.ms_orden - 1, 63u);
     }
   }
 
-  // A pass with nothing in it, only to resolve the multisample depth into the target's image: the same render pass
-  // and the same resolve the MSAA passes use.
-  void ResolverProfundidad(ImagenNativa& img) {
+  static bool EsProfundidadMs(const ImagenNativa& img) {
+    return img.formato == VK_FORMAT_D24_UNORM_S8_UINT || img.formato == VK_FORMAT_D32_SFLOAT_S8_UINT ||
+           img.formato == VK_FORMAT_D16_UNORM || img.formato == VK_FORMAT_D32_SFLOAT ||
+           img.formato == VK_FORMAT_X8_D24_UNORM_PACK32;
+  }
+
+  // A pass with nothing in it, only to resolve the multisample image into the target's: the same render pass and the
+  // same resolve the MSAA passes use.
+  void ResolverMs(ImagenNativa& img) {
     if (!img.ms_sin_resolver) {
       return;
     }
     img.ms_sin_resolver = false;
     TerminarPase();  // a pass cannot be opened inside another
     const VkCommandBuffer cmd = contexto_->ComandosTrabajo();
-    const uint32_t formatos[5] = {0, 0, 0, 0, uint32_t(img.formato)};
+    const bool profundidad = EsProfundidadMs(img);
+    const uint32_t sitio = profundidad ? 4 : 0;
+    uint32_t formatos[5] = {};
+    formatos[sitio] = uint32_t(img.formato);
     const VkRenderPass pase = cmd ? PaseDe(formatos, kCargaLeer, img.ms_muestras) : VK_NULL_HANDLE;
     std::array<VkImageView, 5> vistas{};
     std::array<VkImageView, 5> vistas_ms{};
-    vistas[4] = img.vista;
-    vistas_ms[4] = img.ms_vista;
+    vistas[sitio] = img.vista;
+    vistas_ms[sitio] = img.ms_vista;
     const VkFramebuffer framebuffer =
         pase ? FramebufferDe(pase, vistas, img.ancho, img.alto, vistas_ms) : VK_NULL_HANDLE;
     if (framebuffer == VK_NULL_HANDLE) {
       if (++ms_prof_fallos_ <= 8) {
-        REXLOG_WARN("[fh2 nativo] MSAA: no se pudo resolver la profundidad {}x{} pendiente", img.ancho, img.alto);
+        REXLOG_WARN("[fh2 nativo] MSAA: no se pudo resolver la {} {}x{} pendiente", profundidad ? "profundidad" : "imagen",
+                    img.ancho, img.alto);
       }
       return;
     }
@@ -7067,11 +7091,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     dfn_.vkCmdPipelineBarrier(cmd,
                               VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
                               VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &barrera, 0, nullptr, 0, nullptr);
-    ++ms_prof_aparte_;
+    ms_color_aparte_ += profundidad ? 0 : 1;
   }
 
-  // Whether the MSAA pass about to open over img (its depth target) may leave its depth unresolved.
-  bool DejarProfundidadSinResolver(ImagenNativa& img, uint32_t ancho, uint32_t alto) {
+  // Whether the MSAA pass about to open over img (one of its targets) may leave it unresolved.
+  bool DejarSinResolver(ImagenNativa& img, uint32_t ancho, uint32_t alto, bool permitido) {
     if (img.ms_fotograma != fotograma_) {
       img.ms_leidas_antes = img.ms_fotograma + 1 == fotograma_ ? img.ms_leidas : 0;
       img.ms_leidas = 0;
@@ -7079,57 +7103,88 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       img.ms_fotograma = fotograma_;
     }
     const uint32_t bit = std::min(img.ms_orden++, 63u);
-    if (std::find(ms_profundidades_.begin(), ms_profundidades_.end(), &img) == ms_profundidades_.end()) {
-      ms_profundidades_.push_back(&img);
+    if (std::find(ms_destinos_.begin(), ms_destinos_.end(), &img) == ms_destinos_.end()) {
+      ms_destinos_.push_back(&img);
     }
-    // A pass smaller than the depth image resolves only its part: keep the usual path there.
-    if (!ProfundidadPerezosa() || !REXCVAR_GET(fh2_nativo_msaa_persistente) || ancho != img.ancho ||
+    // A pass smaller than the image resolves only its part: keep the usual path there.
+    if (!permitido || !REXCVAR_GET(fh2_nativo_msaa_persistente) || ancho != img.ancho ||
         alto != img.alto) {
       return false;
     }
     return !((img.ms_leidas_antes >> bit) & 1);
   }
 
-  // fh2_nativo_msaa_prof_perezosa, or its A/B test. Decided once per frame.
-  bool ProfundidadPerezosa() {
-    if (ms_prof_fotograma_ == fotograma_) {
-      return ms_prof_perezosa_;
+  // fh2_nativo_msaa_color_sin_guardar. The MSAA pass about to open over img (a color target) takes its place in the
+  // frame's order; whether it may leave its samples unstored. ImagenNativa::ms_color_racha counts, per place, the
+  // frames in a row in which nothing loaded them (MuestrasDeColorLeidas resets it).
+  bool DejarColorSinGuardar(ImagenNativa& img, bool permitido) {
+    if (img.ms_color_fotograma != fotograma_) {
+      img.ms_color_fotograma = fotograma_;
+      img.ms_color_orden = 0;
     }
-    ms_prof_fotograma_ = fotograma_;
-    const int32_t periodo = REXCVAR_GET(fh2_nativo_msaa_prof_perezosa_alternar_s);
+    constexpr uint32_t kUltima = uint32_t(std::tuple_size_v<decltype(img.ms_color_racha)>) - 1;
+    const uint32_t sitio = std::min(img.ms_color_orden++, kUltima);
+    img.ms_color_sitio = sitio;
+    int16_t& racha = img.ms_color_racha[sitio];
+    const bool sobra = sitio < kUltima && racha >= 8;  // the last place is shared by all the later passes
+    racha = int16_t(std::min(racha + 1, 1000));
+    return sobra && permitido;
+  }
+  // A pass loads (or needed) the color samples of the last MSAA pass over img. perdidas: they had not been stored.
+  void MuestrasDeColorLeidas(ImagenNativa& img, bool perdidas) {
+    img.ms_color_racha[img.ms_color_sitio] = perdidas ? -240 : 0;
+    ++(perdidas ? ms_color_fallos_ : ms_color_leidos_);
+  }
+
+  // fh2_nativo_msaa_color_sin_guardar (bit 0) and fh2_nativo_msaa_color_perezoso (bit 1), or their A/B test.
+  // Decided once per frame.
+  uint32_t ModoColorMs() {
+    if (ms_ab_fotograma_ == fotograma_) {
+      return ms_ab_modo_;
+    }
+    ms_ab_fotograma_ = fotograma_;
+    const int32_t periodo = REXCVAR_GET(fh2_nativo_msaa_color_alternar_s);
     if (periodo <= 0) {
-      ms_prof_perezosa_ = REXCVAR_GET(fh2_nativo_msaa_prof_perezosa);
-      return ms_prof_perezosa_;
+      ms_ab_modo_ = (REXCVAR_GET(fh2_nativo_msaa_color_sin_guardar) ? 1u : 0u) |
+                    (REXCVAR_GET(fh2_nativo_msaa_color_perezoso) ? 2u : 0u);
+      return ms_ab_modo_;
     }
     using Reloj = std::chrono::steady_clock;
     const Reloj::time_point ahora = Reloj::now();
-    if (ms_prof_ventana_ < 0 || ahora - ms_prof_desde_ >= std::chrono::seconds(periodo)) {
+    if (ms_ab_ventana_ < 0 || ahora - ms_ab_desde_ >= std::chrono::seconds(periodo)) {
       const int64_t gpu = g_fh2_nativo_gpu_ns.load(std::memory_order_relaxed);
-      if (ms_prof_ventana_ >= 0) {
-        const double s = std::chrono::duration<double>(ahora - ms_prof_desde_).count();
-        const double n = double(std::max<uint64_t>(1, fotograma_ - ms_prof_fotograma_desde_));
-        REXLOG_INFO("[fh2 nativo] MSAA profundidad A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
-                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.1f} sin resolver la profundidad, "
-                    "{:.1f} resueltas aparte, {} fallos",
-                    ms_prof_ventana_, ms_prof_perezosa_ ? "SOLO SI SE LEE" : "siempre", s, n / s,
-                    gpu > 0 ? double(gpu - ms_prof_gpu_desde_) / 1e6 / n : 0.0,
-                    double(dibujados_ - ms_prof_dibujos_desde_) / n, double(msaa_pases_ - ms_prof_pases_desde_) / n,
-                    double(msaa_sin_borrado_ - ms_prof_1x_desde_) / n,
-                    double(ms_prof_sin_ - ms_prof_sin_desde_) / n, double(ms_prof_aparte_ - ms_prof_aparte_desde_) / n,
-                    ms_prof_fallos_);
+      if (ms_ab_ventana_ >= 0) {
+        const double s = std::chrono::duration<double>(ahora - ms_ab_desde_).count();
+        const double n = double(std::max<uint64_t>(1, fotograma_ - ms_ab_fotograma_desde_));
+        REXLOG_INFO("[fh2 nativo] MSAA color A/B: ventana {} {}: {:.1f} s, {:.2f} fps, GPU {:.2f} ms por "
+                    "fotograma, {:.0f} dibujos, {:.1f} pases MSAA, {:.1f} a 1x, {:.1f} colores sin guardar, {:.1f} "
+                    "guardados, {:.1f} leidos luego, {} fallos, {:.1f} sin resolver, "
+                    "{:.1f} resueltos aparte",
+                    ms_ab_ventana_, ms_ab_modo_ == 1 ? "SIN GUARDAR" : (ms_ab_modo_ == 2 ? "SIN RESOLVER" : "siempre"), s, n / s,
+                    gpu > 0 ? double(gpu - ms_ab_gpu_desde_) / 1e6 / n : 0.0,
+                    double(dibujados_ - ms_ab_dibujos_desde_) / n, double(msaa_pases_ - ms_ab_pases_desde_) / n,
+                    double(msaa_sin_borrado_ - ms_ab_1x_desde_) / n,
+                    double(ms_color_sin_ - ms_color_sin_desde_) / n,
+                    double(ms_color_guardados_ - ms_color_guardados_desde_) / n,
+                    double(ms_color_leidos_ - ms_color_leidos_desde_) / n, ms_color_fallos_,
+                    double(ms_color_diferidos_ - ms_color_diferidos_desde_) / n,
+                    double(ms_color_aparte_ - ms_color_aparte_desde_) / n);
       }
-      ++ms_prof_ventana_;
-      ms_prof_desde_ = ahora;
-      ms_prof_fotograma_desde_ = fotograma_;
-      ms_prof_gpu_desde_ = gpu;
-      ms_prof_dibujos_desde_ = dibujados_;
-      ms_prof_pases_desde_ = msaa_pases_;
-      ms_prof_1x_desde_ = msaa_sin_borrado_;
-      ms_prof_sin_desde_ = ms_prof_sin_;
-      ms_prof_aparte_desde_ = ms_prof_aparte_;
-      ms_prof_perezosa_ = ms_prof_ventana_ % 2 == 1;
+      ++ms_ab_ventana_;
+      ms_ab_desde_ = ahora;
+      ms_ab_fotograma_desde_ = fotograma_;
+      ms_ab_gpu_desde_ = gpu;
+      ms_ab_dibujos_desde_ = dibujados_;
+      ms_ab_pases_desde_ = msaa_pases_;
+      ms_ab_1x_desde_ = msaa_sin_borrado_;
+      ms_color_sin_desde_ = ms_color_sin_;
+      ms_color_guardados_desde_ = ms_color_guardados_;
+      ms_color_leidos_desde_ = ms_color_leidos_;
+      ms_color_diferidos_desde_ = ms_color_diferidos_;
+      ms_color_aparte_desde_ = ms_color_aparte_;
+      ms_ab_modo_ = ms_ab_ventana_ % 4 == 1 ? 1u : (ms_ab_ventana_ % 4 == 3 ? 2u : 0u);
     }
-    return ms_prof_perezosa_;
+    return ms_ab_modo_;
   }
 #endif
 
@@ -12660,7 +12715,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     img.ms_muestras = 0;
     img.ms_valida = false;
     img.ms_sin_resolver = false;
-    OlvidarProfundidadPendiente(&img);
+    OlvidarMsPendiente(&img);
   }
 #endif
 
@@ -12784,6 +12839,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     if (muestras_max >= 2 && !todo_borrado && !continua_ms) {
       ++msaa_sin_borrado_;
+      for (uint32_t i = 0; i < 4; ++i) {
+        if (imagenes[i] && !(mascara_borrar & (1u << i)) && !imagenes[i]->ms_valida && imagenes[i]->ms_color_perdida) {
+          MuestrasDeColorLeidas(*imagenes[i], true);
+        }
+      }
     } else if (muestras_max >= 2 && PrepararMs(imagenes, muestras_max)) {
       if (continua_ms) {
         ++msaa_continuados_;
@@ -12809,10 +12869,31 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     // fh2_nativo_msaa_prof_perezosa: may this pass leave its depth only in the multisample image?
     const bool prof_perezosa =
-        muestras >= 2 && imagenes[4] && DejarProfundidadSinResolver(*imagenes[4], ancho, alto);
+        muestras >= 2 && imagenes[4] && DejarSinResolver(*imagenes[4], ancho, alto, REXCVAR_GET(fh2_nativo_msaa_prof_perezosa));
+    // fh2_nativo_msaa_color_perezoso: which color targets keep the pass only in their samples; and
+    // fh2_nativo_msaa_color_sin_guardar: which keep no samples (never both).
+    uint32_t color_sin_resolver = 0, color_sin_guardar = 0;
+    const uint32_t modo_color = muestras >= 2 ? ModoColorMs() : 0;
+    for (uint32_t i = 0; muestras >= 2 && i < 4; ++i) {
+      if (imagenes[i]) {
+        if (modo_base == kCargaLeer && !(mascara_borrar & (1u << i))) {
+          MuestrasDeColorLeidas(*imagenes[i], false);
+        }
+        if (DejarSinResolver(*imagenes[i], ancho, alto, (modo_color & 2) != 0)) {
+          color_sin_resolver |= 1u << i;
+        }
+        if (DejarColorSinGuardar(*imagenes[i], (modo_color & 1) && !((color_sin_resolver >> i) & 1) &&
+                                                   REXCVAR_GET(fh2_nativo_msaa_persistente))) {
+          color_sin_guardar |= 1u << i;
+        }
+      }
+    }
     muestras_pase_ = muestras;
     VkRenderPass pase = PaseDe(formatos,
-                               modo_base | (mascara_borrar << 4) | (prof_perezosa ? kCargaSinResolverProfundidad : 0),
+                               modo_base | (mascara_borrar << 4) |
+                                   (prof_perezosa ? kCargaSinResolverProfundidad : 0) |
+                                   (color_sin_guardar << kCargaSinGuardarColor) |
+                                   (color_sin_resolver << kCargaSinResolverColor),
                                muestras);
     if (!pase && muestras >= 2) {
       // The multisample pass failed (no render pass 2, no depth resolve): latch MSAA off for the session
@@ -12833,17 +12914,23 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       return Rechazar(42, "no se pudo crear el render pass");
     }
 #if defined(FH2_RECOMP)
-    // An earlier pass left its depth unresolved. A pass that continues in 1x reads the 1x image, and one that resolves
+    // An earlier pass left an image unresolved. A pass that continues in 1x reads the 1x image, and one that resolves
     // only part of it needs the rest there; one that covers it whole replaces it.
-    if (imagenes[4] && muestras < 2 && !(mascara_borrar & (1u << 4))) {
-      AnotarLecturaProfundidad(*imagenes[4]);
-    }
-    if (imagenes[4] && imagenes[4]->ms_sin_resolver &&
-        (muestras < 2 || ancho != imagenes[4]->ancho || alto != imagenes[4]->alto)) {
-      ResolverProfundidad(*imagenes[4]);
-    }
-    if (muestras >= 2 && prof_perezosa) {
-      vistas[4] = VK_NULL_HANDLE;  // the pass has no depth resolve attachment
+    const uint32_t sin_resolver = muestras >= 2 ? color_sin_resolver | (prof_perezosa ? 1u << 4 : 0u) : 0u;
+    for (uint32_t i = 0; i < 5; ++i) {
+      if (!imagenes[i]) {
+        continue;
+      }
+      if (muestras < 2 && !(mascara_borrar & (1u << i))) {
+        AnotarLecturaMs(*imagenes[i]);
+      }
+      if (imagenes[i]->ms_sin_resolver &&
+          (muestras < 2 || ancho != imagenes[i]->ancho || alto != imagenes[i]->alto)) {
+        ResolverMs(*imagenes[i]);
+      }
+      if (sin_resolver & (1u << i)) {
+        vistas[i] = VK_NULL_HANDLE;  // the pass has no resolve attachment for it
+      }
     }
     const VkFramebuffer framebuffer = FramebufferDe(pase, vistas, ancho, alto, vistas_ms);
 #else
@@ -12986,12 +13073,15 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       }
       // fh2_nativo_msaa_persistente: an MSAA pass stores its samples; a 1x pass leaves them behind its resolved image.
       if (imagenes[i]) {
-        imagenes[i]->ms_valida = muestras >= 2 && REXCVAR_GET(fh2_nativo_msaa_persistente);
+        const bool perdida = muestras >= 2 && ((color_sin_guardar >> i) & 1);
+        imagenes[i]->ms_valida = muestras >= 2 && !perdida && REXCVAR_GET(fh2_nativo_msaa_persistente);
+        imagenes[i]->ms_color_perdida = perdida;
+        imagenes[i]->ms_sin_resolver = (sin_resolver >> i) & 1;
+        ms_color_diferidos_ += i < 4 ? (sin_resolver >> i) & 1 : 0;
+        if (muestras >= 2 && i < 4) {
+          ++(perdida ? ms_color_sin_ : ms_color_guardados_);
+        }
       }
-    }
-    if (imagenes[4]) {
-      imagenes[4]->ms_sin_resolver = muestras >= 2 && prof_perezosa;
-      ms_prof_sin_ += imagenes[4]->ms_sin_resolver ? 1 : 0;
     }
 #endif
     if (cronometrar_) {
@@ -13062,6 +13152,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // (fh2_nativo_msaa_prof_perezosa). Compatible with the usual one: resolve attachments do not count for that in a
   // render pass of one subpass, so the pipelines are the same.
   enum : uint32_t { kCargaSinResolverProfundidad = 1u << 12 };
+  // Bits 13-16: color attachments whose samples the MSAA pass does not store (fh2_nativo_msaa_color_sin_guardar).
+  enum : uint32_t { kCargaSinGuardarColor = 13 };
+  // Bits 17-20: color attachments the MSAA pass does not resolve (fh2_nativo_msaa_color_perezoso).
+  enum : uint32_t { kCargaSinResolverColor = 17 };
 
   VkRenderPass PaseDe(const uint32_t formatos[5], uint32_t modo_carga = kCargaLeer
 #if defined(FH2_RECOMP)
@@ -13247,6 +13341,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     std::array<VkAttachmentReference, 4> colores_resueltos{};
     VkAttachmentReference profundidad_resuelta{};
     bool hay_profundidad_ms = false;
+    std::array<bool, 4> resolver_color{};
 #endif
     uint32_t n = 0, n_colores = 0;
     for (uint32_t i = 0; i < 5; ++i) {
@@ -13269,7 +13364,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                                          : VK_ATTACHMENT_LOAD_OP_LOAD;
       a.storeOp =
 #if defined(FH2_RECOMP)
-          con_ms && !ms_guarda ? VK_ATTACHMENT_STORE_OP_DONT_CARE :
+          con_ms && (!ms_guarda || (i < 4 && ((modo_carga >> (kCargaSinGuardarColor + i)) & 1)))
+              ? VK_ATTACHMENT_STORE_OP_DONT_CARE :
 #endif
                                VK_ATTACHMENT_STORE_OP_STORE;
       a.stencilLoadOp = i != 4                 ? VK_ATTACHMENT_LOAD_OP_DONT_CARE
@@ -13284,6 +13380,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       a.initialLayout = VK_IMAGE_LAYOUT_GENERAL;
       a.finalLayout = VK_IMAGE_LAYOUT_GENERAL;
       if (i < 4) {
+#if defined(FH2_RECOMP)
+        resolver_color[n_colores] = !((modo_carga >> (kCargaSinResolverColor + i)) & 1);
+#endif
         colores[n_colores++] = {n, VK_IMAGE_LAYOUT_GENERAL};
       } else {
         profundidad = {n, VK_IMAGE_LAYOUT_GENERAL};
@@ -13299,6 +13398,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // framebuffer's views and crashed on the Moto right after the intro video).
     uint32_t n_colores_resueltos = 0;
     for (uint32_t k = 0; con_ms && k < n_colores; ++k) {
+      if (!resolver_color[k]) {
+        colores_resueltos[n_colores_resueltos++] = {VK_ATTACHMENT_UNUSED, VK_IMAGE_LAYOUT_UNDEFINED};
+        continue;
+      }
       VkAttachmentDescription& r = adjuntos[n];
       r.format = adjuntos[colores[k].attachment].format;
       r.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -16194,18 +16297,22 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   uint64_t msaa_borrados_enteros_ = 0;  // fh2_nativo_msaa_borrar_entera: multisample images cleared before their pass
   uint64_t msaa_fallos_ = 0;
   // fh2_nativo_msaa_prof_perezosa
-  std::vector<ImagenNativa*> ms_profundidades_;  // depth targets some MSAA pass has used (a handful)
-  uint64_t ms_prof_sin_ = 0;     // MSAA passes that left their depth unresolved
-  uint64_t ms_prof_aparte_ = 0;  // depths resolved later, in a pass of their own
+  std::vector<ImagenNativa*> ms_destinos_;  // targets some MSAA pass has used (a handful)
   uint64_t ms_prof_fallos_ = 0;
-  uint64_t ms_prof_fotograma_ = UINT64_MAX;
-  bool ms_prof_perezosa_ = false;
-  // Its A/B test: the current window and the totals when it started.
-  int64_t ms_prof_ventana_ = -1;
-  std::chrono::steady_clock::time_point ms_prof_desde_{};
-  uint64_t ms_prof_fotograma_desde_ = 0, ms_prof_dibujos_desde_ = 0, ms_prof_pases_desde_ = 0, ms_prof_1x_desde_ = 0;
-  uint64_t ms_prof_sin_desde_ = 0, ms_prof_aparte_desde_ = 0;
-  int64_t ms_prof_gpu_desde_ = 0;
+  // fh2_nativo_msaa_color_sin_guardar: color attachments of MSAA passes that did not store their samples, that did, how
+  // many were loaded later, and how many were needed but had not been stored.
+  uint64_t ms_color_sin_ = 0, ms_color_guardados_ = 0, ms_color_leidos_ = 0, ms_color_fallos_ = 0;
+  // fh2_nativo_msaa_color_perezoso: colors left unresolved, and resolved later in a pass of their own.
+  uint64_t ms_color_diferidos_ = 0, ms_color_aparte_ = 0;
+  uint64_t ms_ab_fotograma_ = UINT64_MAX;
+  uint32_t ms_ab_modo_ = 0;
+  // Its A/B test.
+  int64_t ms_ab_ventana_ = -1;
+  std::chrono::steady_clock::time_point ms_ab_desde_{};
+  uint64_t ms_ab_fotograma_desde_ = 0, ms_ab_dibujos_desde_ = 0, ms_ab_pases_desde_ = 0, ms_ab_1x_desde_ = 0;
+  uint64_t ms_color_sin_desde_ = 0, ms_color_guardados_desde_ = 0, ms_color_leidos_desde_ = 0;
+  uint64_t ms_color_diferidos_desde_ = 0, ms_color_aparte_desde_ = 0;
+  int64_t ms_ab_gpu_desde_ = 0;
 #endif
   uint64_t pase_generacion_ = UINT64_MAX;
   uint32_t pase_ancho_ = 0;
