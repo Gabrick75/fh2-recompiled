@@ -37,8 +37,10 @@ namespace rex::ppc {
 //=============================================================================
 // These tables are used for lvlx/lvrx (load vector left/right) and
 // stvlx/stvrx (store vector left/right) instructions.
+// const: every lvx/stvx reads the first row, and with a constant one clang turns the table lookup on ARM into a byte
+// reversal (rev64 + ext) without loading it.
 
-inline uint8_t VectorMaskL[] = {
+inline const uint8_t VectorMaskL[] = {
     0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00,
     0xFF, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
     0xFF, 0xFF, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02,
@@ -57,7 +59,7 @@ inline uint8_t VectorMaskL[] = {
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x0F,
 };
 
-inline uint8_t VectorMaskR[] = {
+inline const uint8_t VectorMaskR[] = {
     0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
     0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
     0x01, 0x00, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
@@ -76,7 +78,7 @@ inline uint8_t VectorMaskR[] = {
     0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00, 0xFF,
 };
 
-inline uint8_t VectorShiftTableL[] = {
+inline const uint8_t VectorShiftTableL[] = {
     0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00,
     0x10, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01,
     0x11, 0x10, 0x0F, 0x0E, 0x0D, 0x0C, 0x0B, 0x0A, 0x09, 0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02,
@@ -95,7 +97,7 @@ inline uint8_t VectorShiftTableL[] = {
     0x1E, 0x1D, 0x1C, 0x1B, 0x1A, 0x19, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x10, 0x0F,
 };
 
-inline uint8_t VectorShiftTableR[] = {
+inline const uint8_t VectorShiftTableR[] = {
     0x1F, 0x1E, 0x1D, 0x1C, 0x1B, 0x1A, 0x19, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x10,
     0x1E, 0x1D, 0x1C, 0x1B, 0x1A, 0x19, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x10, 0x0F,
     0x1D, 0x1C, 0x1B, 0x1A, 0x19, 0x18, 0x17, 0x16, 0x15, 0x14, 0x13, 0x12, 0x11, 0x10, 0x0F, 0x0E,
@@ -136,10 +138,44 @@ inline float simde_mm_vmsum_narrow_result(double accumulator) noexcept {
   return result;
 }
 
+#if defined(__aarch64__) || defined(_M_ARM64)
+// NEON form of the two dot products below: the same double operations in the same order (so the same bits;
+// only which of two NaN inputs survives is up to the compiler) without going through the stack. The checks of simde_mm_vmsum_narrow_result only matter for a zero,
+// denormal, infinite or NaN result, so any other one skips them with a single predictable branch.
+inline simde__m128 neon_vmsum_result(float64x1_t accumulator) noexcept {
+  const float result = static_cast<float>(vget_lane_f64(accumulator, 0));
+  const uint32_t exponent = (std::bit_cast<uint32_t>(result) >> 23) & 0xFFu;
+  if (exponent - 1u < 0xFEu) [[likely]] {
+    return simde__m128_from_neon_f32(vdupq_n_f32(result));
+  }
+  return simde_mm_set1_ps(simde_mm_vmsum_narrow_result(vget_lane_f64(accumulator, 0)));
+}
+
+inline simde__m128 neon_vmsum3fp128(simde__m128 a, simde__m128 b) noexcept {
+  const float32x4_t va = simde__m128_to_neon_f32(a);
+  const float32x4_t vb = simde__m128_to_neon_f32(b);
+  const float64x2_t yx = vmulq_f64(vcvt_high_f64_f32(va), vcvt_high_f64_f32(vb));
+  const float64x2_t wz = vmulq_f64(vcvt_f64_f32(vget_low_f32(va)), vcvt_f64_f32(vget_low_f32(vb)));
+  return neon_vmsum_result(vadd_f64(vget_high_f64(vaddq_f64(yx, wz)), vget_low_f64(yx)));
+}
+
+inline simde__m128 neon_vmsum4fp128(simde__m128 a, simde__m128 b) noexcept {
+  const float32x4_t va = simde__m128_to_neon_f32(a);
+  const float32x4_t vb = simde__m128_to_neon_f32(b);
+  const float64x2_t yx = vmulq_f64(vcvt_high_f64_f32(va), vcvt_high_f64_f32(vb));
+  const float64x2_t wz = vmulq_f64(vcvt_f64_f32(vget_low_f32(va)), vcvt_f64_f32(vget_low_f32(vb)));
+  const float64x2_t sums = vaddq_f64(yx, wz);  // y + w, x + z
+  return neon_vmsum_result(vadd_f64(vget_high_f64(sums), vget_low_f64(sums)));
+}
+#endif
+
 // Guest vector elements are reversed relative to host lanes. Accumulate exact
 // float products in double and preserve Xenia's hardware-verified reduction
 // order: (x + z) + y for vmsum3fp128.
 inline simde__m128 simde_mm_vmsum3fp128(simde__m128 a, simde__m128 b) noexcept {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return neon_vmsum3fp128(a, b);
+#else
   alignas(16) float a_lanes[4];
   alignas(16) float b_lanes[4];
   simde_mm_store_ps(a_lanes, a);
@@ -149,10 +185,14 @@ inline simde__m128 simde_mm_vmsum3fp128(simde__m128 a, simde__m128 b) noexcept {
   const double y = static_cast<double>(a_lanes[2]) * static_cast<double>(b_lanes[2]);
   const double z = static_cast<double>(a_lanes[1]) * static_cast<double>(b_lanes[1]);
   return simde_mm_set1_ps(simde_mm_vmsum_narrow_result((x + z) + y));
+#endif
 }
 
 // vmsum4fp128 uses the pairwise reduction (x + z) + (y + w).
 inline simde__m128 simde_mm_vmsum4fp128(simde__m128 a, simde__m128 b) noexcept {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return neon_vmsum4fp128(a, b);
+#else
   alignas(16) float a_lanes[4];
   alignas(16) float b_lanes[4];
   simde_mm_store_ps(a_lanes, a);
@@ -163,6 +203,7 @@ inline simde__m128 simde_mm_vmsum4fp128(simde__m128 a, simde__m128 b) noexcept {
   const double z = static_cast<double>(a_lanes[1]) * static_cast<double>(b_lanes[1]);
   const double w = static_cast<double>(a_lanes[0]) * static_cast<double>(b_lanes[0]);
   return simde_mm_set1_ps(simde_mm_vmsum_narrow_result((x + z) + (y + w)));
+#endif
 }
 
 // Unsigned 32-bit saturating add
@@ -206,10 +247,16 @@ inline simde__m128 simde_mm_cvtepu32_ps_(simde__m128i src1) {
 
 // Permute bytes from two vectors based on control vector
 inline simde__m128i simde_mm_perm_epi8_(simde__m128i a, simde__m128i b, simde__m128i c) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  // Guest byte n is host byte 15 - n; bit 4 picks b. One lookup over both registers.
+  const uint8x16_t index = veorq_u8(vandq_u8(simde__m128i_to_neon_u8(c), vdupq_n_u8(0x1F)), vdupq_n_u8(0x0F));
+  return simde__m128i_from_neon_u8(vqtbl2q_u8({{simde__m128i_to_neon_u8(a), simde__m128i_to_neon_u8(b)}}, index));
+#else
   simde__m128i d = simde_mm_set1_epi8(0xF);
   simde__m128i e = simde_mm_sub_epi8(d, simde_mm_and_si128(c, d));
   return simde_mm_blendv_epi8(simde_mm_shuffle_epi8(a, e), simde_mm_shuffle_epi8(b, e),
                               simde_mm_slli_epi32(c, 3));
+#endif
 }
 
 // Unsigned 8-bit compare greater than
@@ -226,6 +273,9 @@ inline simde__m128i simde_mm_cmpgt_epu16(simde__m128i a, simde__m128i b) {
 
 // Vector Convert To Signed Fixed-Point Word Saturate
 inline simde__m128i simde_mm_vctsxs(simde__m128 src1) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return simde__m128i_from_neon_i32(vcvtq_s32_f32(simde__m128_to_neon_f32(src1)));  // saturates, NaN -> 0
+#else
   simde__m128 xmm2 = simde_mm_cmpunord_ps(src1, src1);
   simde__m128i xmm0 = simde_mm_cvttps_epi32(src1);
   simde__m128i xmm1 = simde_mm_cmpeq_epi32(xmm0, simde_mm_set1_epi32(INT_MIN));
@@ -234,12 +284,16 @@ inline simde__m128i simde_mm_vctsxs(simde__m128 src1) {
                                         simde_mm_castsi128_ps(simde_mm_set1_epi32(INT_MAX)),
                                         simde_mm_castsi128_ps(xmm1));
   return simde_mm_andnot_si128(simde_mm_castps_si128(xmm2), simde_mm_castps_si128(dest));
+#endif
 }
 
 // Vector Convert To Unsigned Fixed-Point Word Saturate
 // Convert float to unsigned int with saturation to [0, UINT_MAX]
 // NaN -> 0, negative -> 0, > UINT_MAX -> UINT_MAX
 inline simde__m128i simde_mm_vctuxs(simde__m128 src1) {
+#if defined(__aarch64__) || defined(_M_ARM64)
+  return simde__m128i_from_neon_u32(vcvtq_u32_f32(simde__m128_to_neon_f32(src1)));  // saturates, NaN and negative -> 0
+#else
   simde__m128 nan_mask = simde_mm_cmpunord_ps(src1, src1);
   simde__m128 neg_mask = simde_mm_cmplt_ps(src1, simde_mm_setzero_ps());
   simde__m128 max_val = simde_mm_set1_ps(4294967295.0f);  // UINT_MAX as float
@@ -269,6 +323,7 @@ inline simde__m128i simde_mm_vctuxs(simde__m128 src1) {
       simde_mm_and_si128(simde_mm_castps_si128(overflow_mask), simde_mm_set1_epi32(-1)));
 
   return result;
+#endif
 }
 
 // Vector Shift Right
