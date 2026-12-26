@@ -229,6 +229,12 @@ REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter",
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 #endif
 
+REXCVAR_DEFINE_INT32(present_effect_alternate_s, 0, "UI/Presenter",
+                     "Measurement: switch the guest output effect every this many seconds (bilinear, sgsr and fsr "
+                     "where there is one) and log the paints per second and the GPU time of each. 0 = off")
+    .range(0, 60)
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
 REXCVAR_DEFINE_BOOL(present_dither, false, "UI/Presenter",
                     "Enable output dithering in the final present pass")
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
@@ -984,6 +990,20 @@ std::unique_lock<std::mutex> Presenter::ConsumeGuestOutput(
     // UI thread.
     std::unique_lock<std::mutex> config_lock(guest_output_paint_config_mutex_);
     *paint_config_out = guest_output_paint_config_;
+    static const int32_t alternate_s = REXCVAR_GET(present_effect_alternate_s);
+    if (alternate_s > 0) {
+      static constexpr GuestOutputPaintConfig::Effect kEffects[] = {
+          GuestOutputPaintConfig::Effect::kBilinear,
+          GuestOutputPaintConfig::Effect::kSgsr,
+#if defined(REX_HAS_FIDELITYFX_SDK)
+          GuestOutputPaintConfig::Effect::kFsr,
+#endif
+      };
+      static const auto start = std::chrono::steady_clock::now();
+      const auto elapsed =
+          std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count();
+      paint_config_out->SetEffect(kEffects[size_t(elapsed / alternate_s) % std::size(kEffects)]);
+    }
   }
 
   // Lock the mutex to make sure the image that will be acquired now is owned
