@@ -2923,9 +2923,12 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
        * the frame in the middle draws it and paints it in place of the guest output; any other paint of
        * a new guest frame keeps that frame as the next one's history.
        */
-      if (IsFrameGenAvailable() &&
-          FrameGenEnsureSize(draw_command_buffer, guest_output_image->extent().width,
-                             guest_output_image->extent().height)) {
+      if (frame_gen_paused_.load(std::memory_order_relaxed)) {
+        // The kept frame is no longer the previous one of the next.
+        frame_gen_.history_sequence = 0;
+      } else if (IsFrameGenAvailable() &&
+                 FrameGenEnsureSize(draw_command_buffer, guest_output_image->extent().width,
+                                    guest_output_image->extent().height)) {
         const VkDescriptorSet guest_output_set =
             paint_context_.guest_output_descriptor_sets
                 [PaintContext::kGuestOutputDescriptorSetGuestOutput0Sampled +

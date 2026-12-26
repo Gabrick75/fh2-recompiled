@@ -192,6 +192,14 @@ REXCVAR_DEFINE_BOOL(present_frame_gen_every_frame, true, "UI/Presenter",
                     "present_frame_gen: the game gives a new frame only once the presenter has taken the previous "
                     "one, and the real frame painted is the one the frame in the middle was made with");
 
+/*
+ * On a Moto (Adreno 610) at 13 fps, frame generation took the screen to 15 only, and about 9 of those were real: the
+ * two presents of each frame did not fit between the game's own work on the GPU.
+ */
+REXCVAR_DEFINE_INT32(present_frame_gen_min_fps, 20, "UI/Presenter",
+                     "present_frame_gen: pause while the game makes fewer frames per second than this. 0 = never")
+    .range(0, 60);
+
 REXCVAR_DEFINE_BOOL(present_letterbox, true, "UI/Presenter",
                     "Enable letterboxing for non-native aspect ratios");
 
@@ -755,7 +763,8 @@ bool Presenter::RefreshGuestOutput(
     guest_output_active_last_refresh_ = false;
   }
 
-  if (REXCVAR_GET(present_frame_gen) && REXCVAR_GET(present_frame_gen_every_frame)) {
+  if (REXCVAR_GET(present_frame_gen) && REXCVAR_GET(present_frame_gen_every_frame) &&
+      !frame_gen_paused_.load(std::memory_order_relaxed)) {
     AwaitGuestOutputTakenByPaintThread();
   }
 
@@ -1877,6 +1886,47 @@ void Presenter::ShutdownPaintThread() {
  * The timeout is a safety net, not a mechanism: if the presenter hung, the game does not hang with it.
  * When it expires, the frame is discarded as before and counted.
  */
+void Presenter::UpdateFrameGenPause(std::chrono::steady_clock::time_point now) {
+  const int32_t min_fps = REXCVAR_GET(present_frame_gen_min_fps);
+  const bool paused = frame_gen_paused_.load(std::memory_order_relaxed);
+  uint64_t frames;
+  {
+    // The game's frames, not the paints: at low rates some are never painted.
+    std::lock_guard<std::mutex> lock(paint_thread_mutex_);
+    frames = paint_thread_avisos_;
+  }
+  const auto seconds = [now](std::chrono::steady_clock::time_point since) {
+    return std::chrono::duration<double>(now - since).count();
+  };
+  // Loading, a menu closing: not the game's rate.
+  const bool gap = seconds(frame_gen_pause_last_) > 0.5;
+  frame_gen_pause_last_ = now;
+  const double window_s = seconds(frame_gen_pause_window_start_);
+  if (gap || window_s >= 3.0) {
+    const double fps = double(frames - frame_gen_pause_window_frames_) / window_s;
+    frame_gen_pause_window_start_ = now;
+    frame_gen_pause_window_frames_ = frames;
+    if (gap) {
+      return;
+    }
+    const double state_s = seconds(frame_gen_pause_changed_);
+    if (!paused && fps < double(min_fps)) {
+      // Making the frames costs the game some of its rate, so it may be fast enough only while paused: each pause
+      // soon after resuming doubles the wait for the next try.
+      frame_gen_resume_wait_s_ = state_s < 30.0 ? std::clamp(frame_gen_resume_wait_s_ * 2.0, 3.0, 60.0) : 3.0;
+      frame_gen_paused_.store(true, std::memory_order_relaxed);
+    } else if (paused && (!min_fps || (fps >= double(min_fps) * 1.1 && state_s >= frame_gen_resume_wait_s_))) {
+      frame_gen_paused_.store(false, std::memory_order_relaxed);
+    } else {
+      return;
+    }
+    frame_gen_pause_changed_ = now;
+    REXLOG_INFO("[presentador] frame gen: {} con el juego a {:.1f} fps (minimo {}); proximo intento de volver en "
+                "{:.0f} s como poco",
+                paused ? "VUELVE" : "EN PAUSA", fps, min_fps, paused ? 0.0 : frame_gen_resume_wait_s_);
+  }
+}
+
 void Presenter::AwaitGuestOutputTakenByPaintThread() {
   if (!paint_thread_activo_.load(std::memory_order_acquire) ||
       paint_mode_fast_.load(std::memory_order_acquire) != PaintMode::kGuestOutputThreadImmediately) {
@@ -2063,6 +2113,14 @@ void Presenter::PaintFromPaintThread() {
    */
   if (REXCVAR_GET(present_frame_gen) && IsFrameGenAvailable()) {
     const auto arrival = std::chrono::steady_clock::now();
+    UpdateFrameGenPause(arrival);
+    if (frame_gen_paused_.load(std::memory_order_relaxed)) {
+      // The next frame after resuming has no neighbor.
+      frame_gen_last_arrival_ = {};
+      frame_gen_last_real_done_ = {};
+      paint(false);
+      return;
+    }
     const double since_last_ms =
         frame_gen_last_arrival_ == std::chrono::steady_clock::time_point{}
             ? 1e9

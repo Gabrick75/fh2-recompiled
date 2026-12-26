@@ -820,6 +820,8 @@ class Presenter {
   bool paint_intermediate_ = false;
   bool intermediate_painted_ = false;
   bool paint_same_guest_output_ = false;
+  // present_frame_gen_min_fps: the game is too slow, only its real frames are painted. The paint thread sets it.
+  std::atomic<bool> frame_gen_paused_{false};
 
   // For calling from the painting implementations if requested.
   void ExecuteUIDrawersFromUIThread(UIDrawContext& ui_draw_context);
@@ -983,6 +985,8 @@ class Presenter {
   // present_frame_gen: waits, before a new guest frame replaces the one in the mailbox, until the paint thread has
   // taken that one.
   void AwaitGuestOutputTakenByPaintThread();
+  // Pauses and resumes present_frame_gen by the game's frame rate. Once per frame, from the paint thread.
+  void UpdateFrameGenPause(std::chrono::steady_clock::time_point now);
   // From the game thread: mark and wake. It neither paints nor waits for anyone.
   void RequestPaintFromPaintThread();
   // The body of one paint on the dedicated thread, with paint_mode_mutex_ held throughout as the
@@ -1108,6 +1112,12 @@ class Presenter {
   double paint_thread_espera_media_us_ = 0.0;
   bool paint_thread_pending_ = false;
   bool paint_thread_painting_ = false;
+  // UpdateFrameGenPause: the window the game's frames are counted in, and since when it is paused or not.
+  std::chrono::steady_clock::time_point frame_gen_pause_last_{};
+  std::chrono::steady_clock::time_point frame_gen_pause_window_start_{};
+  std::chrono::steady_clock::time_point frame_gen_pause_changed_{};
+  uint64_t frame_gen_pause_window_frames_ = 0;
+  double frame_gen_resume_wait_s_ = 0.0;
   bool paint_thread_shutdown_ = false;
   // For the log every 600: if "descartados" rises, frames are being dropped (this once happened with
   // an invisible ImGuiDialog that forced painting on the UI thread).

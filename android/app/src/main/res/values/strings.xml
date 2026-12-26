@@ -382,7 +382,7 @@
     <string name="present_thread">Present on its own thread (unstable)</string>
     <string name="present_thread_desc">Unstable: may make the motion less smooth and gave no FPS gain in tests. The image is sent to the screen by a separate thread, so the game starts the next frame without waiting for it. Leave it off unless you are testing.</string>
     <string name="frame_gen">Frame generation</string>
-    <string name="frame_gen_description">Draws a frame between every two the game makes, so 30 FPS reach the screen as 60. Best with the FPS limit at 30: the screen switches to at least twice the limit. Costs GPU time and shows each real frame about half a frame later.</string>
+    <string name="frame_gen_description">Draws a frame between every two the game makes, so 30 FPS reach the screen as 60. Best with the FPS limit at 30: the screen switches to at least twice the limit. Costs GPU time and shows each real frame about half a frame later. Below 20 FPS it pauses by itself.</string>
     <string name="frame_gen_beta">Beta: still being tested. Car lights while drifting and fast moving edges can show smears or ghosts.</string>
     <string name="frame_gen_engine">Frame generation engine</string>
     <string name="frame_gen_engine_description">ZeroFG compares the two images, and needs Vulkan 1.3: without it the game uses FH2. FH2 follows the depth and the movement of the game itself, but has known bugs.</string>
