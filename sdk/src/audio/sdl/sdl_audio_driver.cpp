@@ -69,6 +69,14 @@ REXCVAR_DEFINE_INT32(audio_sdl_tramas_dispositivo, REX_PLATFORM_ANDROID ? 2048 :
 REXCVAR_DEFINE_BOOL(audio_sdl_vigilar_consumo, REX_PLATFORM_ANDROID != 0, "Audio",
                     "Reabrir la salida SDL con buferes mayores cuando toma menos audio que el tiempo real, "
                     "como con algunos auriculares Bluetooth (necesita audio_sdl_bomba)");
+// S23 with Bluetooth headphones: Android's normal path holds ~297 ms of sound and SDL's three buffers up to 128 ms
+// more; a game cannot delay its image to match, as a video player does. The low latency path to the same headphones
+// is much shorter. Only for Bluetooth: on the phone's speaker it sounds poor on some devices.
+REXCVAR_DEFINE_BOOL(audio_sdl_bluetooth_rapido, REX_PLATFORM_ANDROID != 0, "Audio",
+                    "Con auriculares Bluetooth, usar la salida de baja latencia de Android y buferes pequenos");
+REXCVAR_DEFINE_INT32(audio_sdl_tramas_bluetooth, 480, "Audio",
+                     "Tramas por buffer del dispositivo SDL con Bluetooth (480 = 10 ms)")
+    .range(96, 8192);
 REXCVAR_DEFINE_INT32(audio_volcado_salida_s, 0, "Audio",
                      "Diagnostico: segundos de lo que el driver SDL entrega al dispositivo (con los "
                      "silencios por falta de tramas) que se guardan en audio_salida.wav; 0 = nada");
@@ -78,6 +86,11 @@ REXCVAR_DEFINE_INT32(audio_volcado_salida_desde_s, 0, "Audio",
 namespace rex::audio::sdl {
 
 namespace {
+
+std::atomic<bool> g_salida_bluetooth{false};
+// Blocks waiting for the device, sampled by the pump at each release: the reserve's part of the latency.
+std::atomic<uint32_t> g_cola_min{UINT32_MAX};
+std::atomic<uint64_t> g_cola_max{0};
 
 // Diagnostic audio_volcado_salida_s and the silence report: only SDL's audio thread uses them.
 struct VolcadoSalida {
@@ -162,6 +175,12 @@ void ContarTrama(bool silencio) {
                 "entregadas (hueco maximo {:.1f} ms)",
                 liberadas, rechazadas, double(retraso_max) / 1e6, callbacks, double(callback_ns) / 1e6,
                 double(callback_max) / 1e6, entregadas, double(hueco_max) / 1e6);
+    const uint32_t cola_min = g_cola_min.exchange(UINT32_MAX, std::memory_order_relaxed);
+    const uint64_t cola_max = g_cola_max.exchange(0, std::memory_order_relaxed);
+    if (cola_min != UINT32_MAX) {
+      REXAPU_INFO("[audio] reserva en 10 s: de {} a {} tramas ({:.0f} a {:.0f} ms)", cola_min, cola_max,
+                  cola_min * 256 / 48.0, cola_max * 256 / 48.0);
+    }
   }
   tramas_con_datos = 0;
   tramas_de_silencio = 0;
@@ -172,6 +191,10 @@ void ContarTrama(bool silencio) {
 }
 
 }  // namespace
+
+void SetBluetoothOutput(bool connected) {
+  g_salida_bluetooth.store(connected, std::memory_order_relaxed);
+}
 
 SDLAudioDriver::SDLAudioDriver(memory::Memory* memory, rex::thread::Semaphore* semaphore)
     : AudioDriver(memory), semaphore_(semaphore) {}
@@ -189,17 +212,9 @@ bool SDLAudioDriver::Initialize() {
   // Set audio category for proper OS audio handling
   SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
 
-#if REX_PLATFORM_ANDROID
-  // AAudio's low-latency mode can sound poor on some Android devices. The game
-  // mixes in 5.33 ms blocks and benefits more from clean, steady playback than
-  // the smallest possible output latency.
-  SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, "0");
-#endif
-
-  tramas_salida_ = REXCVAR_GET(audio_sdl_tramas_dispositivo);
-  if (const int32_t tramas = tramas_salida_; tramas > 0) {
-    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(tramas).c_str());
-  }
+  const bool rapida = g_salida_bluetooth.load(std::memory_order_relaxed) && REXCVAR_GET(audio_sdl_bluetooth_rapido);
+  PrepararSalida(rapida,
+                 rapida ? REXCVAR_GET(audio_sdl_tramas_bluetooth) : REXCVAR_GET(audio_sdl_tramas_dispositivo));
 
   // Set app name for audio device identification
   SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_NAME_STRING, "rexglue");
@@ -297,11 +312,23 @@ bool SDLAudioDriver::Initialize() {
   return true;
 }
 
+void SDLAudioDriver::PrepararSalida(bool rapida, int32_t tramas) {
+  // AAudio's low-latency mode can sound poor on some Android devices. The game
+  // mixes in 5.33 ms blocks and benefits more from clean, steady playback than
+  // the smallest possible output latency, except with Bluetooth headphones.
+  SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, rapida ? "1" : "0");
+  if (tramas > 0) {
+    SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(tramas).c_str());
+  }
+  salida_rapida_ = rapida;
+  tramas_salida_ = tramas;
+}
+
 bool SDLAudioDriver::ReabrirSalida(int32_t tramas) {
   // Closing first: SDL only reads the hint when it opens the physical device, which closes with its last stream.
   SDL_DestroyAudioStream(sdl_stream_);
   sdl_stream_ = nullptr;
-  SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(tramas).c_str());
+  PrepararSalida(salida_rapida_, tramas);
   SDL_AudioSpec spec = {};
   spec.freq = frame_frequency_;
   spec.format = SDL_AUDIO_F32LE;
@@ -311,7 +338,6 @@ bool SDLAudioDriver::ReabrirSalida(int32_t tramas) {
     REXAPU_ERROR("[audio] no se pudo reabrir la salida con {} tramas: {}", tramas, SDL_GetError());
     return false;
   }
-  tramas_salida_ = tramas;
   return true;
 }
 
@@ -319,7 +345,20 @@ void SDLAudioDriver::VigilarConsumo() {
   constexpr int64_t kVentanaNs = 3'000'000'000;
   constexpr int64_t kPausaNs = 400'000'000;
   constexpr int32_t kTramasMax = 8192;
-  if (!sdl_stream_ || tramas_salida_ <= 0 || tramas_salida_ >= kTramasMax) {
+  // The headphones came or went: the other path, from its own buffer size.
+  const bool rapida = g_salida_bluetooth.load(std::memory_order_relaxed) && REXCVAR_GET(audio_sdl_bluetooth_rapido);
+  if (rapida != salida_rapida_) {
+    salida_rapida_ = rapida;
+    vigilancia_agotada_ = false;
+    ventana_inicio_ns_ = 0;
+    ventanas_malas_ = 0;
+    const int32_t tramas =
+        rapida ? REXCVAR_GET(audio_sdl_tramas_bluetooth) : REXCVAR_GET(audio_sdl_tramas_dispositivo);
+    REXAPU_INFO("[audio] salida {}: buferes de {} tramas", rapida ? "Bluetooth, baja latencia" : "normal", tramas);
+    ReabrirSalida(tramas);
+    return;
+  }
+  if (!sdl_stream_ || vigilancia_agotada_ || tramas_salida_ <= 0 || tramas_salida_ >= kTramasMax) {
     return;
   }
   const int64_t ahora = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -334,6 +373,7 @@ void SDLAudioDriver::VigilarConsumo() {
   if (!ventana_inicio_ns_) {
     ventana_inicio_ns_ = ahora;
     ventana_bloques_ = bloques;
+    hueco_ventana_ns_.store(0, std::memory_order_relaxed);
     return;
   }
   const int64_t duracion = ahora - ventana_inicio_ns_;
@@ -344,8 +384,13 @@ void SDLAudioDriver::VigilarConsumo() {
                         (double(frame_frequency_) * double(duracion));
   ventana_inicio_ns_ = ahora;
   ventana_bloques_ = bloques;
-  // Two windows in a row: a device that asks for ~180 ms at a time moves a single one by ~6 %.
-  if (tomado >= 0.92) {
+  // The device's own wait shows in both windows; a stall while loading, in one.
+  const uint64_t hueco_ns = hueco_ventana_ns_.exchange(0, std::memory_order_relaxed);
+  const uint64_t hueco_comun_ns = std::min(hueco_ns, hueco_ventana_anterior_ns_);
+  hueco_ventana_anterior_ns_ = hueco_ns;
+  // Two windows in a row: a device that asks for ~180 ms at a time moves a single one by ~6 %, never two, and a
+  // stall of the game or the phone only spoils one.
+  if (tomado >= 0.96) {
     ventanas_malas_ = 0;
     return;
   }
@@ -355,13 +400,15 @@ void SDLAudioDriver::VigilarConsumo() {
   ventanas_malas_ = 0;
   ventana_inicio_ns_ = 0;
   const int32_t antes = tramas_salida_;
-  const int32_t nuevas = std::min(antes * 2, kTramasMax);
+  // SDL holds three: with half of the longest wait in each there is half a wait to spare.
+  const int32_t medio_hueco = int32_t(hueco_comun_ns * 48 / 2'000'000);
+  const int32_t nuevas = std::min(std::max(antes * 2, medio_hueco), kTramasMax);
   REXAPU_WARN("[audio] la salida solo toma el {:.1f} % del tiempo real (huecos en el sonido): buferes de {} a {} "
               "tramas",
               tomado * 100.0, antes, nuevas);
   if (!ReabrirSalida(nuevas)) {
     ReabrirSalida(antes);
-    tramas_salida_ = kTramasMax;  // no more attempts
+    vigilancia_agotada_ = true;
   }
 }
 
@@ -376,6 +423,11 @@ void SDLAudioDriver::Bomba() {
       std::chrono::nanoseconds(1'000'000'000ll * channel_samples_ / frame_frequency_);
   auto plazo = Reloj::now() + intervalo;
   const bool vigilar = REXCVAR_GET(audio_sdl_vigilar_consumo);
+  // Low latency: blocks left over from a stall would delay the sound for good, since the device takes exactly what
+  // is made. Not asking for as many as were never needed in the last second brings it back without losing any.
+  uint32_t cola_minima = UINT32_MAX;
+  size_t retener = 0;
+  auto fin_minima = Reloj::now() + std::chrono::seconds(1);
   while (bomba_activa_.load(std::memory_order_relaxed)) {
     if (vigilar) {
       VigilarConsumo();
@@ -404,10 +456,25 @@ void SDLAudioDriver::Bomba() {
       std::unique_lock<std::mutex> guard(frames_mutex_);
       en_cola = frames_queued_.size();
     }
+    MaximoAtomico(g_cola_max, uint64_t(en_cola));
+    if (uint32_t(en_cola) < g_cola_min.load(std::memory_order_relaxed)) {
+      g_cola_min.store(uint32_t(en_cola), std::memory_order_relaxed);
+    }
+    cola_minima = std::min(cola_minima, uint32_t(en_cola));
+    if (ahora >= fin_minima) {
+      constexpr uint32_t kMargen = 3;
+      retener = salida_rapida_ && cola_minima > kMargen ? cola_minima - kMargen : 0;
+      cola_minima = UINT32_MAX;
+      fin_minima = ahora + std::chrono::seconds(1);
+    }
     size_t liberar = en_cola < reserva ? std::min(debidas, reserva - en_cola) : 0;
     if (en_cola < 2) {
       liberar = std::max<size_t>(liberar, 2);
+      retener = 0;
     }
+    const size_t retenidas = std::min(retener, liberar);
+    retener -= retenidas;
+    liberar -= retenidas;
     // One at a time: a release past the semaphore's maximum fails whole, and the game may still hold some.
     size_t hechas = 0;
     while (hechas < liberar && semaphore_->Release(1, nullptr)) {
@@ -516,6 +583,8 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
   {
     const auto ahora = std::chrono::steady_clock::now();
     if (llamada_sdl_anterior.time_since_epoch().count() != 0) {
+      MaximoAtomico(driver->hueco_ventana_ns_,
+                    uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(ahora - llamada_sdl_anterior).count()));
       hueco_sdl_max_ns = std::max<uint64_t>(
           hueco_sdl_max_ns,
           uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(ahora - llamada_sdl_anterior).count()));

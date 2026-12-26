@@ -25,6 +25,10 @@
 
 namespace rex::audio::sdl {
 
+// Whether the sound goes to Bluetooth headphones (Android's activity tells, android_audio.cpp). The output then
+// uses Android's low latency path and small buffers (audio_sdl_bluetooth_rapido).
+void SetBluetoothOutput(bool connected);
+
 class SDLAudioDriver : public AudioDriver {
  public:
   SDLAudioDriver(memory::Memory* memory, rex::thread::Semaphore* semaphore);
@@ -67,9 +71,14 @@ class SDLAudioDriver : public AudioDriver {
   // (audio_sdl_vigilar_consumo). Only the pump's thread runs these, and it is joined before the stream goes away.
   void VigilarConsumo();
   bool ReabrirSalida(int32_t tramas);
+  void PrepararSalida(bool rapida, int32_t tramas);
   std::atomic<uint64_t> bloques_pedidos_{0};
   std::atomic<int64_t> ultima_llamada_ns_{0};
+  std::atomic<uint64_t> hueco_ventana_ns_{0};
+  uint64_t hueco_ventana_anterior_ns_ = 0;
   int32_t tramas_salida_ = 0;
+  bool salida_rapida_ = false;
+  bool vigilancia_agotada_ = false;
   int64_t ventana_inicio_ns_ = 0;
   uint64_t ventana_bloques_ = 0;
   int ventanas_malas_ = 0;
