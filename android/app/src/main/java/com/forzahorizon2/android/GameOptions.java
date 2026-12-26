@@ -30,7 +30,7 @@ final class GameOptions {
     static final String PRESENT_MODE = "present_mode";        // "fifo" (vsync) or "mailbox"
     static final String PRESENT_THREAD = "present_thread";    // present_hilo_propio, off by default (unstable)
     static final String FRAME_GEN = "frame_gen";              // present_frame_gen: a frame between every two, off
-    static final String FRAME_GEN_ENGINE = "frame_gen_engine";  // present_frame_gen_engine: fh2 or zerofg
+    static final String FRAME_GEN_ENGINE = "frame_gen_engine";  // present_frame_gen_engine: zerofg or fh2
     // present_hdr: HDR10 output, offered only where the display reports HDR10 (hdrCapabilities)
     static final String HDR = "hdr";
     static final String HDR_PAPER_WHITE = "hdr_paper_white";  // present_hdr_paper_white_nits: the HUD's and menus' white
@@ -171,7 +171,7 @@ final class GameOptions {
             case MSAA_SAMPLES: return "4";
             case FXAA_QUALITY: return "normal";
             case SCALING: return "bilinear";
-            case FRAME_GEN_ENGINE: return "fh2";
+            case FRAME_GEN_ENGINE: return "zerofg";  // fh2 breaks the roads at high speed
             case SHARPNESS: return "0";
             case FSR_MODE: return "mega_quality";
             case ANISOTROPIC: return "0";

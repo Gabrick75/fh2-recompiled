@@ -1072,11 +1072,30 @@ public final class MainActivity extends AppCompatActivity {
         return row;
     }
 
-    // present_frame_gen_engine: what makes the frames.
+    // present_frame_gen_engine: what makes the frames. FH2 has known faults, so it is only stored once the player
+    // confirms it; otherwise the control goes back to ZeroFG.
     private LinearLayout frameGenEngineRow() {
-        LinearLayout row = ui.choiceRow(GameOptions.FRAME_GEN_ENGINE, tr(R.string.frame_gen_engine),
-                tr(R.string.frame_gen_engine_description), new String[] {"FH2", "ZeroFG 1.3"},
-                new String[] {"fh2", "zerofg"});
+        String[] engines = {"zerofg", "fh2"};
+        SegmentedControl control = new SegmentedControl(this, new String[] {"ZeroFG 1.3", "FH2"});
+        Runnable show = () -> control.choose(
+                "fh2".equals(GameOptions.get(this, GameOptions.FRAME_GEN_ENGINE)) ? 1 : 0, true);
+        show.run();
+        control.setOnChoice(index -> {
+            if (index == 0) {
+                GameOptions.set(this, GameOptions.FRAME_GEN_ENGINE, engines[0]);
+                return;
+            }
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(tr(R.string.frame_gen_fh2_question))
+                    .setMessage(tr(R.string.frame_gen_fh2_warning))
+                    .setPositiveButton(tr(R.string.frame_gen_fh2_use),
+                            (d, w) -> GameOptions.set(this, GameOptions.FRAME_GEN_ENGINE, engines[1]))
+                    .setNegativeButton(tr(R.string.cancel), null)
+                    .setOnDismissListener(d -> show.run())
+                    .show();
+        });
+        LinearLayout row = ui.stackedRow(tr(R.string.frame_gen_engine), tr(R.string.frame_gen_engine_description),
+                control);
         row.setVisibility(GameOptions.flag(this, GameOptions.FRAME_GEN) ? View.VISIBLE : View.GONE);
         return row;
     }

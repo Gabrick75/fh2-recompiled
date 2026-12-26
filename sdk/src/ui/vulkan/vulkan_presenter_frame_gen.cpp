@@ -49,7 +49,7 @@ REXCVAR_DECLARE(bool, present_frame_gen);  // defined in presenter.cpp
  * game's. It needs Vulkan 1.3; without it, or if it fails, fh2 takes over. The idea of using it here and part of
  * the way it is called are from Jurena's AYN Thor fork (github.com/Jurena/fh2-recompiled).
  */
-REXCVAR_DEFINE_STRING(present_frame_gen_engine, "fh2", "UI/Presenter",
+REXCVAR_DEFINE_STRING(present_frame_gen_engine, "zerofg", "UI/Presenter",
                       "present_frame_gen: what makes the frame in the middle. fh2: this project's own (the game's "
                       "depth and matrices, or a block search); zerofg: ZeroFG 1.3 (optical flow, Vulkan 1.3)")
     .allowed({"fh2", "zerofg"})
