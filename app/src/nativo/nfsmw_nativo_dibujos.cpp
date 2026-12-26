@@ -2502,6 +2502,7 @@ struct Textura {
   // consecutive rechecks have been accepted on it alone (nfsmw_nativo_huellas_muestreo).
   uint64_t huella_muestra = 0;
   bool muestra_valida = false;
+  bool sin_muestreo = false;  // the sample missed a change here once: always the full hash
   uint8_t muestras_seguidas = 0;
   bool subir = false;
   std::vector<uint8_t> datos;  // levels already laid out for the host: level after level and, in each, layer after layer
@@ -11232,7 +11233,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
          * Self-checking guard: the first kMuestrasAComprobar rechecks of stable textures compute both hashes
          * and count disagreements (same sample, different full hash). After that, 1 in N rechecks of each
          * texture is still full (N = the cvar), so a change the sample misses is caught at most N rechecks
-         * later. A single disagreement turns sampling off for the rest of the session, with a warning.
+         * later. A disagreement leaves that texture on full hashes; kMuestrasExcluidasMax of them turn sampling off
+         * for the rest of the session.
          */
         if (muestreo_huellas_ < 0) {
           const int32_t cada = REXCVAR_GET(nfsmw_nativo_huellas_muestreo);
@@ -11245,7 +11247,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         }
         const uint64_t bytes_completa = extension + extension_mips;
         const uint64_t bytes_de_muestra = BytesMuestra(extension) + BytesMuestra(extension_mips);
-        const bool con_muestra = muestreo_huellas_ > 0 && textura.imagen.preparada && textura.intervalo >= 4 &&
+        const bool con_muestra = muestreo_huellas_ > 0 && !textura.sin_muestreo && textura.imagen.preparada && textura.intervalo >= 4 &&
                                  bytes_de_muestra * 2 <= bytes_completa;
         const bool muestra_util = con_muestra && textura.intervalo >= 8 && textura.muestra_valida;
         const bool solo_muestra = muestra_util && muestras_comprobadas_ >= kMuestrasAComprobar &&
@@ -11380,21 +11382,26 @@ class DibujosVulkanImpl final : public DibujosVulkan {
           ++muestras_comprobadas_;
           ++muestras_con_las_dos_;
           if (muestra_igual && !completa_igual) {
-            REXLOG_ERROR("[nativo] C3: la MUESTRA de la textura {:08X} {}x{} formato {} ({} KB de base y {} KB de "
-                         "mips) no ha visto un cambio que la huella completa si. Se APAGA el muestreo de huellas "
-                         "(tras {} recomprobaciones con las dos).",
-                         uint32_t(inicio_crudo), ancho, alto, formato, extension >> 10, extension_mips >> 10,
-                         muestras_comprobadas_);
-            muestreo_huellas_ = 0;
+            textura.sin_muestreo = true;
+            ++muestras_excluidas_;
+            REXLOG_WARN("[nativo] C3: la MUESTRA de la textura {:08X} {}x{} formato {} ({} KB de base y {} KB de "
+                        "mips) no ha visto un cambio que la huella completa si: esa textura sigue con la completa "
+                        "({} excluidas, tras {} recomprobaciones con las dos).",
+                        uint32_t(inicio_crudo), ancho, alto, formato, extension >> 10, extension_mips >> 10,
+                        muestras_excluidas_, muestras_comprobadas_);
+            if (muestras_excluidas_ >= kMuestrasExcluidasMax) {
+              REXLOG_ERROR("[nativo] C3: {} texturas excluidas: se APAGA el muestreo de huellas", muestras_excluidas_);
+              muestreo_huellas_ = 0;
+            }
           } else if (muestras_comprobadas_ == kMuestrasAComprobar) {
-            REXLOG_INFO("[nativo] C3: muestreo de huellas: {} recomprobaciones con las dos huellas, ningun "
-                        "desacuerdo. Sigue el muestreo, con 1 de cada {} completa.",
-                        muestras_comprobadas_, muestreo_huellas_);
+            REXLOG_INFO("[nativo] C3: muestreo de huellas: {} recomprobaciones con las dos huellas, {} "
+                        "texturas excluidas. Sigue el muestreo, con 1 de cada {} completa.",
+                        muestras_comprobadas_, muestras_excluidas_, muestreo_huellas_);
           }
         }
         if (completa_igual) {
           // The sample of this content, for the stable rechecks.
-          if (con_muestra && muestreo_huellas_ > 0) {
+          if (con_muestra && muestreo_huellas_ > 0 && !textura.sin_muestreo) {
             textura.huella_muestra = muestra;
             textura.muestra_valida = true;
           }
@@ -15419,6 +15426,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   int32_t muestreo_huellas_ = -1;      // -1 cvar not read; 0 off; N: 1 in N rechecks is full
   uint64_t muestras_comprobadas_ = 0;  // stable rechecks with both hashes, since start-up
   uint64_t muestras_con_las_dos_ = 0;  // the same, since the last report line
+  static constexpr uint32_t kMuestrasExcluidasMax = 32;
+  uint32_t muestras_excluidas_ = 0;    // textures left on full hashes after a miss
   uint64_t muestras_aciertos_ = 0;     // decided on the sample alone
   uint64_t muestras_distintas_ = 0;    // the sample changed and the full path followed
   uint64_t bytes_muestra_ = 0;
