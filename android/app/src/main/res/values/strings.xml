@@ -417,4 +417,15 @@
     <string name="car_mod_failed" formatted="false">"Could not install the mod: "</string>
     <string name="car_mod_download_failed" formatted="false">The download failed. Try again.</string>
     <string name="car_mod_wrong_file" formatted="false">This is not the expected file (Forza Horizon XE mod v1.2 BETA.7z, 910 MB). Try again from the mod\'s page.</string>
+    <string name="library_old">Outdated</string>
+    <string name="library_damaged">Damaged</string>
+    <string name="black_screen_title">The game would open with a black screen</string>
+    <string name="black_screen_library_missing">The native renderer needs the shader library, and there is no fh2_shaders.nfsp in:\n%1$s\n\nWithout it the game runs and plays sound but draws nothing. Copy the file there, with that exact name.</string>
+    <string name="black_screen_library_old">This shader library is from an older version and lacks shaders the game needs:\n%1$s\n\nReplace it with one made with the current version of the project.</string>
+    <string name="black_screen_library_damaged">This shader library is incomplete or damaged:\n%1$s\n\nCopy it to this device again.</string>
+    <string name="black_screen_gpu">This device\'s GPU, or its driver, lacks features the native renderer needs. The emulated renderer does not work on it either.</string>
+    <string name="black_screen_gpu_use_emulated">This device\'s GPU, or its driver, lacks features the native renderer needs. Use the emulated renderer, which is slower.</string>
+    <string name="use_emulated">Use emulated</string>
+    <string name="how_to_make_it">How to make it</string>
+    <string name="shader_tutorial_file">TUTORIAL_SHADERS_EN.md</string>
 </resources>
