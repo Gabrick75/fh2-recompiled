@@ -316,6 +316,7 @@ class VulkanPresenter final : public Presenter {
 
   enum GuestOutputPaintPipelineLayoutIndex : size_t {
     kGuestOutputPaintPipelineLayoutIndexBilinear,
+    kGuestOutputPaintPipelineLayoutIndexSgsr,
 #if defined(REX_HAS_FIDELITYFX_SDK)
     kGuestOutputPaintPipelineLayoutIndexCasSharpen,
     kGuestOutputPaintPipelineLayoutIndexCasResample,
@@ -334,6 +335,8 @@ class VulkanPresenter final : public Presenter {
       case GuestOutputPaintEffect::kBilinear:
       case GuestOutputPaintEffect::kBilinearDither:
         return kGuestOutputPaintPipelineLayoutIndexBilinear;
+      case GuestOutputPaintEffect::kSgsr:
+        return kGuestOutputPaintPipelineLayoutIndexSgsr;
 #if defined(REX_HAS_FIDELITYFX_SDK)
       case GuestOutputPaintEffect::kCasSharpen:
       case GuestOutputPaintEffect::kCasSharpenDither:
@@ -806,6 +809,26 @@ class VulkanPresenter final : public Presenter {
   int32_t FrameGenDebugMode() const;
 
   FrameGen frame_gen_;
+
+  // present_effect_alternate_s: the GPU time of each paint, by effect. Painting thread only.
+  struct PaintTiming {
+    // More than the paints in flight: PaintAndPresentImpl awaits the older ones.
+    static constexpr uint32_t kSlots = 8;
+    bool initialized = false;
+    VkQueryPool timestamps = VK_NULL_HANDLE;
+    float timestamp_period_ns = 0.0f;
+    uint32_t slot = 0;
+    bool written[kSlots] = {};
+    GuestOutputPaintConfig::Effect slot_effect[kSlots] = {};
+    GuestOutputPaintConfig::Effect effect = GuestOutputPaintConfig::Effect::kBilinear;
+    std::chrono::steady_clock::time_point window_start{};
+    uint32_t paints = 0;
+    std::vector<float> gpu_ms;
+  };
+  void PaintTimingBegin(VkCommandBuffer command_buffer);
+  void PaintTimingEnd(VkCommandBuffer command_buffer, GuestOutputPaintConfig::Effect effect,
+                      const GuestOutputPaintFlow& flow);
+  PaintTiming paint_timing_;
 
   const VulkanDevice* vulkan_device_;
   const UISamplers* ui_samplers_;

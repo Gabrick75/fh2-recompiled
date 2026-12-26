@@ -56,7 +56,7 @@ final class GameOptions {
     static final String ANTI_ALIASING = "anti_aliasing";      // "off", "msaa", "fxaa"
     static final String MSAA_SAMPLES = "msaa_samples";        // "2", "4"
     static final String FXAA_QUALITY = "fxaa_quality";        // "normal", "high"
-    static final String SCALING = "scaling";  // off (the typed scale, nearest: no filter) or present_effect: bilinear, cas or fsr 1.0
+    static final String SCALING = "scaling";  // off (the typed scale, nearest: no filter) or present_effect: bilinear, sgsr, cas or fsr 1.0
     static final String SHARPNESS = "sharpness";  // present_cas_additional_sharpness * 100, 0 to 100
     static final String FSR_MODE = "fsr_mode";  // an FSR 1.0 preset: render scale + fsr effect
     static final String ANISOTROPIC = "anisotropic";          // anisotropic_override: 0, 2 (2x), 3 (4x), 5 (16x)
@@ -349,7 +349,7 @@ final class GameOptions {
 
     /**
      * Render-scale percent of 1280x720 forced by the scaling choice, or 0 to keep the typed scale. Only FSR 1.0
-     * forces one, its mode. Off, bilinear and CAS keep the typed scale, so a stored FSR mode never overrides it
+     * forces one, its mode. Off, bilinear, SGSR and CAS keep the typed scale, so a stored FSR mode never overrides it
      * (stale preset).
      */
     static int fsrModeScalePercent(Context context) {
@@ -728,9 +728,9 @@ final class GameOptions {
         String scaling = get(context, SCALING);
         // Off: the typed render scale shown as it is, no upscaling filter (nearest sampling: 160x90 is blocky).
         args.add("--present_nearest=" + "off".equals(scaling));
-        if (!"cas".equals(scaling) && !"fsr".equals(scaling)) scaling = "bilinear";
+        if (!"cas".equals(scaling) && !"fsr".equals(scaling) && !"sgsr".equals(scaling)) scaling = "bilinear";
         args.add("--present_effect=" + scaling);
-        // Extra CAS/RCAS sharpness on top of the effect's own (0 keeps the SDK default).
+        // Extra CAS/RCAS/SGSR sharpness on top of the effect's own (0 keeps the SDK default).
         int sharpness;
         try {
             sharpness = Math.max(0, Math.min(100, Integer.parseInt(get(context, SHARPNESS).trim())));

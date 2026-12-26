@@ -84,8 +84,8 @@
     <string name="export">" · exportado"</string>
     <string name="export_copies_your_progress_profile_and">Exportar copia tu progreso (perfil y saves). Importar reemplaza el progreso actual por una exportación o por uno de los respaldos automáticos (jogos/%1$s-saves). Para llevar el save a otro teléfono, copia la carpeta exportada al mismo lugar en él e impórtala.</string>
     <string name="export_the_save">Exportar save</string>
-    <string name="extra_sharpness_cas_fsr">Nitidez extra (CAS/FSR)</string>
-    <string name="extra_sharpness_on_top_of_cas">Nitidez adicional sobre el CAS o el FSR: 0 mantiene el valor por defecto. Se aplica la próxima vez que se abra el juego.</string>
+    <string name="extra_sharpness_cas_fsr">Nitidez extra (CAS/FSR/SGSR)</string>
+    <string name="extra_sharpness_on_top_of_cas">Nitidez adicional sobre el CAS, el FSR o el SGSR: 0 mantiene el valor por defecto. Se aplica la próxima vez que se abra el juego.</string>
     <string name="faces_of_the_car_s_reflection">Caras del mapa de reflejos del coche redibujadas en cada cuadro.</string>
     <string name="failed">falló</string>
     <string name="failed_2">Falló</string>
@@ -148,7 +148,7 @@
     <string name="how_much_of_the_xbox_360_2" formatted="false">Cuánto de la resolución original de Xbox 360 dibuja el juego, con los efectos y el HUD. Por debajo del 100 % la imagen queda menos nítida y la GPU trabaja mucho menos.</string>
     <string name="how_often_the_shadow_maps_are">Cada cuánto se redibujan los mapas de sombras. Cada 2 cuadros cuesta menos y casi no se nota.</string>
     <string name="how_the_game_is_drawn">Cómo se dibuja el juego</string>
-    <string name="how_the_image_is_brought_to" formatted="false">Cómo se amplía la imagen al tamaño de la pantalla. Desactivado muestra la resolución elegida tal cual, pixelada, sin filtro. El FSR es más nítido cuando la resolución está por debajo del 100 %; el CAS solo aumenta la nitidez.</string>
+    <string name="how_the_image_is_brought_to" formatted="false">Cómo se amplía la imagen al tamaño de la pantalla. Desactivado muestra la resolución elegida tal cual, pixelada, sin filtro. El FSR es más nítido cuando la resolución está por debajo del 100 %; el SGSR hace un trabajo parecido en una sola pasada; el CAS solo aumenta la nitidez.</string>
     <string name="image">Imagen</string>
     <string name="image_stretched_to_the_whole_screen">Imagen estirada a toda la pantalla</string>
     <string name="import_a_driver_zip">Importar driver (.zip)</string>

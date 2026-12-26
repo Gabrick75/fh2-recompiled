@@ -86,8 +86,8 @@
     <string name="export">" · export"</string>
     <string name="export_copies_your_progress_profile_and">Export copies your progress (profile and saves). Import replaces the current progress with an export or one of the automatic backups (jogos/%1$s-saves). To take the save to another phone, copy the exported folder to the same place on it and import.</string>
     <string name="export_the_save">Export the save</string>
-    <string name="extra_sharpness_cas_fsr">Extra sharpness (CAS/FSR)</string>
-    <string name="extra_sharpness_on_top_of_cas">Extra sharpness on top of CAS or FSR: 0 keeps the default. Takes effect the next time the game starts.</string>
+    <string name="extra_sharpness_cas_fsr">Extra sharpness (CAS/FSR/SGSR)</string>
+    <string name="extra_sharpness_on_top_of_cas">Extra sharpness on top of CAS, FSR or SGSR: 0 keeps the default. Takes effect the next time the game starts.</string>
     <string name="faces_of_the_car_s_reflection">Faces of the car\'s reflection map redrawn every frame.</string>
     <string name="failed">failed</string>
     <string name="failed_2">Failed</string>
@@ -150,7 +150,7 @@
     <string name="how_much_of_the_xbox_360_2" formatted="false">How much of the Xbox 360\'s original resolution the game draws, effects and HUD included. Below 100 % the image is less sharp and the GPU works much less.</string>
     <string name="how_often_the_shadow_maps_are">How often the shadow maps are redrawn. Every 2 frames costs less and is hardly noticed.</string>
     <string name="how_the_game_is_drawn">How the game is drawn</string>
-    <string name="how_the_image_is_brought_to" formatted="false">How the image is enlarged to the screen\'s size. Off shows the chosen resolution as it is, pixelated, with no filter. FSR is sharper when the resolution is below 100 %; CAS only sharpens.</string>
+    <string name="how_the_image_is_brought_to" formatted="false">How the image is enlarged to the screen\'s size. Off shows the chosen resolution as it is, pixelated, with no filter. FSR is sharper when the resolution is below 100 %; SGSR does a similar job in a single pass; CAS only sharpens.</string>
     <string name="image">Image</string>
     <string name="image_stretched_to_the_whole_screen">Image stretched to the whole screen</string>
     <string name="import_a_driver_zip">Import a driver (.zip)</string>

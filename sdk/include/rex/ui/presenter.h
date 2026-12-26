@@ -233,6 +233,8 @@ class Presenter {
    public:
     enum class Effect {
       kBilinear,
+      // Snapdragon Game Super Resolution 1 (Vulkan only) when enlarging, bilinear otherwise.
+      kSgsr,
 #if defined(REX_HAS_FIDELITYFX_SDK)
       kCas,
       // AMD FidelityFX Super Resolution upsampling, Contrast Adaptive
@@ -485,6 +487,7 @@ class Presenter {
   enum class GuestOutputPaintEffect {
     kBilinear,
     kBilinearDither,
+    kSgsr,
 #if defined(REX_HAS_FIDELITYFX_SDK)
     kCasSharpen,
     kCasSharpenDither,
@@ -603,6 +606,35 @@ class Presenter {
       const std::pair<uint32_t, uint32_t>& output_size = flow.effect_output_sizes[effect_index];
       output_size_inv[0] = 1.0f / float(output_size.first);
       output_size_inv[1] = 1.0f / float(output_size.second);
+    }
+  };
+
+  struct SgsrConstants {
+    int32_t output_offset[2];
+    float output_size_inv[2];
+    float input_size[2];
+    float input_size_inv[2];
+    float edge_sharpness;
+
+    void Initialize(const GuestOutputPaintFlow& flow, size_t effect_index,
+                    const GuestOutputPaintConfig& config) {
+      flow.GetEffectOutputOffset(effect_index, output_offset[0], output_offset[1]);
+      uint32_t input_width, input_height;
+      flow.GetEffectInputSize(effect_index, input_width, input_height);
+      const std::pair<uint32_t, uint32_t>& output_size = flow.effect_output_sizes[effect_index];
+      output_size_inv[0] = 1.0f / float(output_size.first);
+      output_size_inv[1] = 1.0f / float(output_size.second);
+      input_size[0] = float(input_width);
+      input_size[1] = float(input_height);
+      input_size_inv[0] = 1.0f / float(input_width);
+      input_size_inv[1] = 1.0f / float(input_height);
+      // Qualcomm's range is 1 to 2, 2 being its default: half of it, and the extra sharpness up to 2.
+      edge_sharpness = 1.5f;
+#if defined(REX_HAS_FIDELITYFX_SDK)
+      edge_sharpness += 0.5f * config.GetCasAdditionalSharpness();
+#else
+      (void)config;
+#endif
     }
   };
 

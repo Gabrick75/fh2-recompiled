@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -179,6 +180,8 @@ REXCVAR_DEFINE_DOUBLE(present_hdr_display_min_nits, 0.0, "UI/Presenter",
 // The guest output sampled with nearest filtering instead of linear: a small render scale shows as blocks, with
 // no upscaling filter at all (the Android launcher's "Off" scaling). It is the sampler of every guest output
 // pass, so it is meant for present_effect=bilinear, the only one with a single pass.
+REXCVAR_DECLARE(int32_t, present_effect_alternate_s);  // presenter.cpp
+
 REXCVAR_DEFINE_BOOL(present_nearest, false, "UI/Presenter",
                     "Sample the guest output with nearest filtering (no upscaling filter), with "
                     "present_effect=bilinear")
@@ -410,6 +413,7 @@ VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL FfxVkGetDeviceProcAddrCompat(VkDevice d
 namespace shaders {
 #include "../shaders/vulkan_spirv/guest_output_bilinear_dither_ps.h"
 #include "../shaders/vulkan_spirv/guest_output_bilinear_ps.h"
+#include "../shaders/vulkan_spirv/guest_output_sgsr_ps.h"
 #if defined(REX_HAS_FIDELITYFX_SDK)
 #include "../shaders/vulkan_spirv/guest_output_ffx_cas_resample_dither_ps.h"
 #include "../shaders/vulkan_spirv/guest_output_ffx_cas_resample_ps.h"
@@ -711,6 +715,92 @@ bool VulkanPresenter::PaintContext::Submission::Initialize() {
   return true;
 }
 
+// Both timestamps at the end of the pipe: the first one waits for the game's own work, so the difference is the paint
+// (and the wait for the swapchain image, if it was not free yet: hence the median in the log).
+void VulkanPresenter::PaintTimingBegin(VkCommandBuffer command_buffer) {
+  PaintTiming& timing = paint_timing_;
+  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+  const VkDevice device = vulkan_device_->device();
+  if (!timing.initialized) {
+    timing.initialized = true;
+    const VulkanInstance::Functions& ifn = vulkan_device_->vulkan_instance()->functions();
+    uint32_t family_count = 0;
+    ifn.vkGetPhysicalDeviceQueueFamilyProperties(vulkan_device_->physical_device(), &family_count, nullptr);
+    std::vector<VkQueueFamilyProperties> families(family_count);
+    ifn.vkGetPhysicalDeviceQueueFamilyProperties(vulkan_device_->physical_device(), &family_count, families.data());
+    VkPhysicalDeviceProperties properties = {};
+    ifn.vkGetPhysicalDeviceProperties(vulkan_device_->physical_device(), &properties);
+    const uint32_t family = vulkan_device_->queue_family_graphics_compute();
+    if (family < family_count && families[family].timestampValidBits) {
+      VkQueryPoolCreateInfo pool_info = {};
+      pool_info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+      pool_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+      pool_info.queryCount = 2 * PaintTiming::kSlots;
+      if (dfn.vkCreateQueryPool(device, &pool_info, nullptr, &timing.timestamps) != VK_SUCCESS) {
+        timing.timestamps = VK_NULL_HANDLE;
+      }
+      timing.timestamp_period_ns = properties.limits.timestampPeriod;
+    }
+  }
+  if (timing.timestamps == VK_NULL_HANDLE) {
+    return;
+  }
+  const uint32_t slot = timing.slot;
+  if (timing.written[slot]) {
+    uint64_t ticks[2] = {};
+    // Of the current window only: not the paints of the previous effect.
+    if (dfn.vkGetQueryPoolResults(device, timing.timestamps, slot * 2, 2, sizeof(ticks), ticks, sizeof(uint64_t),
+                                  VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
+        ticks[1] > ticks[0] && timing.slot_effect[slot] == timing.effect) {
+      timing.gpu_ms.push_back(float(double(ticks[1] - ticks[0]) * timing.timestamp_period_ns / 1e6));
+    }
+    timing.written[slot] = false;
+  }
+  dfn.vkCmdResetQueryPool(command_buffer, timing.timestamps, slot * 2, 2);
+  dfn.vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, timing.timestamps, slot * 2);
+}
+
+void VulkanPresenter::PaintTimingEnd(VkCommandBuffer command_buffer, GuestOutputPaintConfig::Effect effect,
+                                     const GuestOutputPaintFlow& flow) {
+  PaintTiming& timing = paint_timing_;
+  const auto now = std::chrono::steady_clock::now();
+  if (effect != timing.effect || !timing.paints) {
+    const double seconds = std::chrono::duration<double>(now - timing.window_start).count();
+    if (timing.paints && seconds > 0.0) {
+      std::sort(timing.gpu_ms.begin(), timing.gpu_ms.end());
+      const size_t count = timing.gpu_ms.size();
+      const char* name = "bilinear";
+      if (timing.effect == GuestOutputPaintConfig::Effect::kSgsr) {
+        name = "sgsr";
+#if defined(REX_HAS_FIDELITYFX_SDK)
+      } else if (timing.effect == GuestOutputPaintConfig::Effect::kFsr) {
+        name = "fsr";
+#endif
+      }
+      REXLOG_INFO("VulkanPresenter: salida A/B {}: {:.1f} fps, GPU de la salida {:.3f} ms (p25 {:.3f}, p75 {:.3f}, "
+                  "{} medidas), {}x{} a {}x{}",
+                  name, timing.paints / seconds, count ? timing.gpu_ms[count / 2] : 0.0f,
+                  count ? timing.gpu_ms[count / 4] : 0.0f, count ? timing.gpu_ms[count * 3 / 4] : 0.0f, count,
+                  flow.properties.frontbuffer_width, flow.properties.frontbuffer_height,
+                  flow.effect_count ? flow.effect_output_sizes[flow.effect_count - 1].first : 0,
+                  flow.effect_count ? flow.effect_output_sizes[flow.effect_count - 1].second : 0);
+    }
+    timing.effect = effect;
+    timing.window_start = now;
+    timing.paints = 0;
+    timing.gpu_ms.clear();
+  }
+  ++timing.paints;
+  if (timing.timestamps == VK_NULL_HANDLE) {
+    return;
+  }
+  vulkan_device_->functions().vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                                                  timing.timestamps, timing.slot * 2 + 1);
+  timing.slot_effect[timing.slot] = effect;
+  timing.written[timing.slot] = true;
+  timing.slot = (timing.slot + 1) % PaintTiming::kSlots;
+}
+
 VulkanPresenter::~VulkanPresenter() {
   /*
    * First of all, stop the presentation thread.
@@ -734,6 +824,8 @@ VulkanPresenter::~VulkanPresenter() {
   paint_context_.DestroySwapchainAndVulkanSurface();
   // present_frame_gen's objects, now that no paint is in flight.
   FrameGenShutdown();
+  util::DestroyAndNullHandle(vulkan_device_->functions().vkDestroyQueryPool, vulkan_device_->device(),
+                             paint_timing_.timestamps);
 
   // Await completion of the usage of everything before destroying anything
   // (paint submission completion already awaited).
@@ -2733,6 +2825,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   GuestOutputPaintConfig guest_output_paint_config;
   std::shared_ptr<GuestOutputImage> guest_output_image;
   FrameGenMotion guest_output_motion;  // present_frame_gen
+  std::optional<GuestOutputPaintFlow> timed_flow;  // present_effect_alternate_s
   {
     uint32_t guest_output_mailbox_index;
     std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
@@ -3011,6 +3104,10 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
       perfil = PintadoTramo(kTrozoGrabarTuberia, perfil);
 
       if (guest_output_flow.effect_count) {
+        if (REXCVAR_GET(present_effect_alternate_s) > 0) {
+          timed_flow = guest_output_flow;
+          PaintTimingBegin(draw_command_buffer);
+        }
         // Actually draw the guest output.
         paint_context_.guest_output_image_paint_refs[guest_output_image_paint_ref_index].first =
             current_paint_submission_index;
@@ -3192,6 +3289,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
           uint32_t effect_constants_size = 0;
           union {
             BilinearConstants bilinear;
+            SgsrConstants sgsr;
 #if defined(REX_HAS_FIDELITYFX_SDK)
             CasSharpenConstants cas_sharpen;
             CasResampleConstants cas_resample;
@@ -3203,6 +3301,10 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
             case kGuestOutputPaintPipelineLayoutIndexBilinear: {
               effect_constants_size = sizeof(effect_constants.bilinear);
               effect_constants.bilinear.Initialize(guest_output_flow, i);
+            } break;
+            case kGuestOutputPaintPipelineLayoutIndexSgsr: {
+              effect_constants_size = sizeof(effect_constants.sgsr);
+              effect_constants.sgsr.Initialize(guest_output_flow, i, guest_output_paint_config);
             } break;
 #if defined(REX_HAS_FIDELITYFX_SDK)
             case kGuestOutputPaintPipelineLayoutIndexCasSharpen: {
@@ -3426,6 +3528,9 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
     dfn.vkCmdEndRenderPass(draw_command_buffer);
   }
 
+  if (timed_flow) {
+    PaintTimingEnd(draw_command_buffer, guest_output_paint_config.GetEffect(), *timed_flow);
+  }
   dfn.vkEndCommandBuffer(draw_command_buffer);
   perfil = PintadoTramo(kTrozoGrabar, perfil);
 
@@ -3708,6 +3813,9 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
       case kGuestOutputPaintPipelineLayoutIndexBilinear:
         guest_output_paint_push_constant_range_ffx.size = sizeof(BilinearConstants);
         break;
+      case kGuestOutputPaintPipelineLayoutIndexSgsr:
+        guest_output_paint_push_constant_range_ffx.size = sizeof(SgsrConstants);
+        break;
 #if defined(REX_HAS_FIDELITYFX_SDK)
       case kGuestOutputPaintPipelineLayoutIndexCasSharpen:
         guest_output_paint_push_constant_range_ffx.size = sizeof(CasSharpenConstants);
@@ -3765,6 +3873,10 @@ bool VulkanPresenter::InitializeSurfaceIndependent() {
       case GuestOutputPaintEffect::kBilinearDither:
         shader_module_create_info.codeSize = sizeof(shaders::guest_output_bilinear_dither_ps);
         shader_module_create_info.pCode = shaders::guest_output_bilinear_dither_ps;
+        break;
+      case GuestOutputPaintEffect::kSgsr:
+        shader_module_create_info.codeSize = sizeof(shaders::guest_output_sgsr_ps);
+        shader_module_create_info.pCode = shaders::guest_output_sgsr_ps;
         break;
 #if defined(REX_HAS_FIDELITYFX_SDK)
       case GuestOutputPaintEffect::kCasSharpen:

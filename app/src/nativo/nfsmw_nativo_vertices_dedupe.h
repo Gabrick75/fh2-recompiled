@@ -245,6 +245,21 @@ class CacheVerticesEntreFotogramas {
   void Configurar(uint32_t segmentos) { segmentos_ = std::clamp<uint32_t>(segmentos, 2, kMaxSegmentos); }
   uint64_t Tamano() const { return uint64_t(segmentos_) * kTamanoSegmento; }
 
+  // Measurement (fh2_nativo_anillo_alternar_que): only the first 'n' segments are used; the copies in the others go.
+  void Limitar(uint32_t n) {
+    n = std::clamp<uint32_t>(n, 2, segmentos_);
+    if (n == limite_) {
+      return;
+    }
+    limite_ = n;
+    for (uint32_t s = n; s < segmentos_; ++s) {
+      SoltarCopias(s);
+    }
+    if (segmento_actual_ >= n) {
+      segmento_actual_ = segmentos_;  // none: Reservar looks for one
+    }
+  }
+
   // Each work slot used (UsarRanura): the submission number of what is recorded now, and what the GPU has finished.
   void NuevaRanura(uint32_t ranura) {
     ranura %= kMaxRanuras;
@@ -373,10 +388,20 @@ class CacheVerticesEntreFotogramas {
     return (direccion << 22) ^ (uint64_t(bytes) << 2) ^ (uint64_t(orden) & 3);
   }
 
+  void SoltarCopias(uint32_t segmento) {
+    for (uint64_t clave : claves_segmento_[segmento]) {
+      const auto it = entradas_.find(clave);
+      if (it != entradas_.end() && it->second.segmento == segmento) {
+        entradas_.erase(it);
+      }
+    }
+    claves_segmento_[segmento].clear();
+  }
+
   // The least recently used segment the GPU has finished with; its copies are dropped.
   bool SiguienteSegmento() {
     uint32_t elegido = segmentos_;
-    for (uint32_t s = 0; s < segmentos_; ++s) {
+    for (uint32_t s = 0; s < std::min(limite_, segmentos_); ++s) {
       if (s != segmento_actual_ && ultimo_uso_[s] <= completado_ &&
           (elegido == segmentos_ || ultimo_uso_[s] < ultimo_uso_[elegido])) {
         elegido = s;
@@ -385,13 +410,7 @@ class CacheVerticesEntreFotogramas {
     if (elegido == segmentos_) {
       return false;
     }
-    for (uint64_t clave : claves_segmento_[elegido]) {
-      const auto it = entradas_.find(clave);
-      if (it != entradas_.end() && it->second.segmento == elegido) {
-        entradas_.erase(it);
-      }
-    }
-    claves_segmento_[elegido].clear();
+    SoltarCopias(elegido);
     segmento_actual_ = elegido;
     cursor_ = 0;
     ultimo_uso_[elegido] = serie_;
@@ -409,6 +428,7 @@ class CacheVerticesEntreFotogramas {
   std::array<uint64_t, kMaxRanuras> serie_de_ranura_{};
   uint64_t serie_ = 0, completado_ = 0;
   uint32_t segmentos_ = 16;
+  uint32_t limite_ = kMaxSegmentos;  // Limitar
   uint32_t segmento_actual_ = 0;
   uint64_t cursor_ = 0;
 

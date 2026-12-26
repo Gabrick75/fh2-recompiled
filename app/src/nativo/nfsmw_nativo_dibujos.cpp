@@ -300,6 +300,11 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_cache_buscas_comprobar, false, "FH2",
                     "Native renderer (measurement): fingerprint each fetch cache hit against the guest data and count "
                     "the mismatches (they miss and copy as usual)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(fh2_nativo_cache_buscas_mb, 0, "FH2",
+                     "Native renderer: size of the vertex fetch cache in MB. 0 = 80 with 8 GB of RAM or more, 40 "
+                     "otherwise; always within the device's maxStorageBufferRange")
+    .range(0, 192)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_DOUBLE(fh2_nativo_a2c_umbral, 0.5, "FH2",
                       "Native renderer (test): alpha threshold that stands in for alpha to coverage, with "
                       "fh2_nativo_a2c_pontilhado off");
@@ -2502,6 +2507,7 @@ struct Textura {
   // consecutive rechecks have been accepted on it alone (nfsmw_nativo_huellas_muestreo).
   uint64_t huella_muestra = 0;
   bool muestra_valida = false;
+  bool sin_muestreo = false;  // the sample missed a change here once: always the full hash
   uint8_t muestras_seguidas = 0;
   bool subir = false;
   std::vector<uint8_t> datos;  // levels already laid out for the host: level after level and, in each, layer after layer
@@ -3959,6 +3965,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         ++envios_llenos_compartidas_;
       }
       envios_llenos_buscas_ += buscas_llenas ? 1 : 0;
+      ++nfsmw::esperas::g_envios_forzados;
       ns_envios_llenos_ += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                         std::chrono::steady_clock::now() - antes_envio)
                                         .count());
@@ -4613,10 +4620,13 @@ class DibujosVulkanImpl final : public DibujosVulkan {
      */
     bool base_cero = false;
     uint32_t primer_vertice = 0;  // offset / stride: where the copy starts, in vertices
-    if (vertices_base_cero_ && entrada->enlaces.size() == 1) {
+    if (vertices_base_cero_ && entrada->enlaces.size() == 1 && !nfsmw::esperas::g_caches_antiguas) {
       const VkDeviceSize zancada = entrada->enlaces[0].zancada;
       if (offsets_vertices[0] % zancada == 0) {
-        base_cero = ComprobarBaseCero(offsets_vertices[0], zancada, origenes[0].bytes, vmin, primer_vertice);
+        base_cero = ComprobarBaseCero(offsets_vertices[0], zancada, origenes[0].bytes, vmin,
+                                      enlace_en_cache_[0] ? cache_tamano_real_
+                                                          : std::min(kTamanoSubida, subida_tamano_real_),
+                                      primer_vertice);
       } else {
         ++base_cero_desalineados_;
       }
@@ -5462,14 +5472,15 @@ class DibujosVulkanImpl final : public DibujosVulkan {
    * usual. Self-checking guard: the first kBaseCeroAComprobar draws, then 1 in 4,096, redo the computation
    * backwards in 64 bits (the first vertex the GPU reads falls on the first byte of the copy, with and
    * without indices), and check that vertexOffset fits in a signed 32-bit value and that the copy fits in
-   * the buffer. On a single difference: that draw binds as usual, DIFERENCIA in the log and the path is off
+   * its buffer, 'tamano_bufer': the upload buffer or the vertex cache's, which is larger on phones with 8 GB of
+   * RAM (against the upload buffer's 64 MB, a copy past them was a false DIFERENCIA). On a single difference: that draw binds as usual, DIFERENCIA in the log and the path is off
    * for the session.
    */
   bool ComprobarBaseCero(VkDeviceSize offset, VkDeviceSize zancada, uint64_t bytes, uint32_t vmin,
-                         uint32_t& primer_vertice) {
+                         VkDeviceSize tamano_bufer, uint32_t& primer_vertice) {
     const VkDeviceSize primero = offset / zancada;
     if (primero > VkDeviceSize(INT32_MAX)) {
-      return false;  // does not fit in firstVertex/vertexOffset (cannot happen with a 64 MB buffer)
+      return false;  // does not fit in firstVertex/vertexOffset (cannot happen with these buffers)
     }
     const uint64_t n = ++base_cero_comprobados_;
     if (n <= kBaseCeroAComprobar || (n & 4095) == 0) {
@@ -5477,13 +5488,13 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       const bool bien = primero * zancada == offset &&
                         (desplazamiento + int64_t(vmin)) * int64_t(zancada) == int64_t(offset) &&
                         desplazamiento >= int64_t(INT32_MIN) && desplazamiento <= int64_t(INT32_MAX) &&
-                        offset + bytes <= kTamanoSubida && offset + bytes <= subida_tamano_real_;
+                        offset + bytes <= tamano_bufer;
       if (!bien) {
         vertices_base_cero_apagado_ = true;
         vertices_base_cero_ = false;
-        REXLOG_ERROR("[nativo] C6 vertices base cero: DIFERENCIA (offset {} zancada {} bytes {} vmin {} primero {}): "
+        REXLOG_ERROR("[nativo] C6 vertices base cero: DIFERENCIA (offset {} zancada {} bytes {} vmin {} primero {} bufer {}): "
                      "este dibujo y los demas de la sesion enlazan como siempre",
-                     offset, zancada, bytes, vmin, primero);
+                     offset, zancada, bytes, vmin, primero, tamano_bufer);
         return false;
       }
       if (n == kBaseCeroAComprobar) {
@@ -6501,6 +6512,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       cache_indices_.NuevaRanura(ranura);
     }
     if (cache_buscas_activo_) {
+      cache_buscas_.Limitar(nfsmw::esperas::g_caches_antiguas ? kSegmentosCacheBuscas
+                                                              : CacheVerticesEntreFotogramas::kMaxSegmentos);
       cache_buscas_.NuevaRanura(ranura);
       buscas_transitoria_usado_ = 0;
     }
@@ -11228,7 +11241,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
          * Self-checking guard: the first kMuestrasAComprobar rechecks of stable textures compute both hashes
          * and count disagreements (same sample, different full hash). After that, 1 in N rechecks of each
          * texture is still full (N = the cvar), so a change the sample misses is caught at most N rechecks
-         * later. A single disagreement turns sampling off for the rest of the session, with a warning.
+         * later. A disagreement leaves that texture on full hashes; kMuestrasExcluidasMax of them turn sampling off
+         * for the rest of the session.
          */
         if (muestreo_huellas_ < 0) {
           const int32_t cada = REXCVAR_GET(nfsmw_nativo_huellas_muestreo);
@@ -11241,7 +11255,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         }
         const uint64_t bytes_completa = extension + extension_mips;
         const uint64_t bytes_de_muestra = BytesMuestra(extension) + BytesMuestra(extension_mips);
-        const bool con_muestra = muestreo_huellas_ > 0 && textura.imagen.preparada && textura.intervalo >= 4 &&
+        const bool con_muestra = muestreo_huellas_ > 0 && !textura.sin_muestreo &&
+                                 !nfsmw::esperas::g_caches_antiguas && textura.imagen.preparada && textura.intervalo >= 4 &&
                                  bytes_de_muestra * 2 <= bytes_completa;
         const bool muestra_util = con_muestra && textura.intervalo >= 8 && textura.muestra_valida;
         const bool solo_muestra = muestra_util && muestras_comprobadas_ >= kMuestrasAComprobar &&
@@ -11376,21 +11391,26 @@ class DibujosVulkanImpl final : public DibujosVulkan {
           ++muestras_comprobadas_;
           ++muestras_con_las_dos_;
           if (muestra_igual && !completa_igual) {
-            REXLOG_ERROR("[nativo] C3: la MUESTRA de la textura {:08X} {}x{} formato {} ({} KB de base y {} KB de "
-                         "mips) no ha visto un cambio que la huella completa si. Se APAGA el muestreo de huellas "
-                         "(tras {} recomprobaciones con las dos).",
-                         uint32_t(inicio_crudo), ancho, alto, formato, extension >> 10, extension_mips >> 10,
-                         muestras_comprobadas_);
-            muestreo_huellas_ = 0;
+            textura.sin_muestreo = true;
+            ++muestras_excluidas_;
+            REXLOG_WARN("[nativo] C3: la MUESTRA de la textura {:08X} {}x{} formato {} ({} KB de base y {} KB de "
+                        "mips) no ha visto un cambio que la huella completa si: esa textura sigue con la completa "
+                        "({} excluidas, tras {} recomprobaciones con las dos).",
+                        uint32_t(inicio_crudo), ancho, alto, formato, extension >> 10, extension_mips >> 10,
+                        muestras_excluidas_, muestras_comprobadas_);
+            if (muestras_excluidas_ >= kMuestrasExcluidasMax) {
+              REXLOG_ERROR("[nativo] C3: {} texturas excluidas: se APAGA el muestreo de huellas", muestras_excluidas_);
+              muestreo_huellas_ = 0;
+            }
           } else if (muestras_comprobadas_ == kMuestrasAComprobar) {
-            REXLOG_INFO("[nativo] C3: muestreo de huellas: {} recomprobaciones con las dos huellas, ningun "
-                        "desacuerdo. Sigue el muestreo, con 1 de cada {} completa.",
-                        muestras_comprobadas_, muestreo_huellas_);
+            REXLOG_INFO("[nativo] C3: muestreo de huellas: {} recomprobaciones con las dos huellas, {} "
+                        "texturas excluidas. Sigue el muestreo, con 1 de cada {} completa.",
+                        muestras_comprobadas_, muestras_excluidas_, muestreo_huellas_);
           }
         }
         if (completa_igual) {
           // The sample of this content, for the stable rechecks.
-          if (con_muestra && muestreo_huellas_ > 0) {
+          if (con_muestra && muestreo_huellas_ > 0 && !textura.sin_muestreo) {
             textura.huella_muestra = muestra;
             textura.muestra_valida = true;
           }
@@ -15415,6 +15435,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   int32_t muestreo_huellas_ = -1;      // -1 cvar not read; 0 off; N: 1 in N rechecks is full
   uint64_t muestras_comprobadas_ = 0;  // stable rechecks with both hashes, since start-up
   uint64_t muestras_con_las_dos_ = 0;  // the same, since the last report line
+  static constexpr uint32_t kMuestrasExcluidasMax = 32;
+  uint32_t muestras_excluidas_ = 0;    // textures left on full hashes after a miss
   uint64_t muestras_aciertos_ = 0;     // decided on the sample alone
   uint64_t muestras_distintas_ = 0;    // the sample changed and the full path followed
   uint64_t bytes_muestra_ = 0;
@@ -15903,8 +15925,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   }
 
   // fh2_nativo_cache_buscas: its persistent buffer, storage usage (binding 3), of the upload buffer's memory type and
-  // mapped for good, and its write watch. 58 MB on every phone, under the 64 MB the upload buffer already binds whole
-  // there (so it fits maxStorageBufferRange): 40 MB of cache segments and a 6 MB transient area per work slot. The
+  // mapped for good, and its write watch: the cache segments and a 6 MB transient area per work slot, bound whole, so
+  // all of it has to fit maxStorageBufferRange. 40 MB of segments, 80 MB with 8 GB of RAM or more: at 4x world
+  // detail the S23 Ultra ran out of segments in most sessions (up to 74,000 times) and the copies that fell to the
+  // transient area forced thousands of submissions (size from the AYN Thor fork by Jurena). The
   // transient areas take what is not cached, so a submission is only forced when one fills, like the upload buffer.
   // Before them, hits kept every segment busy and the S23 Ultra forced ~110 submissions a second. If anything fails,
   // the fetches stay in the upload buffer.
@@ -15912,7 +15936,23 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     if (!REXCVAR_GET(fh2_nativo_cache_buscas) || memoria_ == nullptr) {
       return;
     }
-    cache_buscas_.Configurar(kSegmentosCacheBuscas);
+#if defined(__linux__)
+    const uint64_t ram = uint64_t(sysconf(_SC_PHYS_PAGES)) * uint64_t(sysconf(_SC_PAGESIZE));
+#else
+    const uint64_t ram = 0;
+#endif
+    const int32_t pedidos_mb = REXCVAR_GET(fh2_nativo_cache_buscas_mb);
+    uint64_t segmentos = pedidos_mb > 0 ? (uint64_t(pedidos_mb) << 20) / CacheVerticesEntreFotogramas::kTamanoSegmento
+                         : ram >= (uint64_t(7) << 30) ? 2 * kSegmentosCacheBuscas
+                                                      : kSegmentosCacheBuscas;
+    // The buffer's own size may be rounded up: one segment of margin above the base size.
+    const uint64_t rango = dispositivo_->properties().maxStorageBufferRange;
+    const uint64_t transitoria = kRanurasDeTrabajo * kBuscasTransitoria;
+    const uint64_t caben = rango > transitoria ? (rango - transitoria) / CacheVerticesEntreFotogramas::kTamanoSegmento : 0;
+    if (segmentos > kSegmentosCacheBuscas && segmentos >= caben) {
+      segmentos = std::max<uint64_t>(kSegmentosCacheBuscas, caben ? caben - 1 : 0);
+    }
+    cache_buscas_.Configurar(uint32_t(segmentos));
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     info.size = cache_buscas_.Tamano() + kRanurasDeTrabajo * kBuscasTransitoria;
@@ -15946,8 +15986,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     cache_buscas_activo_ = true;
     cache_buscas_comprobar_ = REXCVAR_GET(fh2_nativo_cache_buscas_comprobar);
-    REXLOG_INFO("[fh2 nativo] cache de buscas: ENCENDIDA, {} MB en el tipo de memoria {} ({}){}",
-                cache_buscas_.Tamano() >> 20, subida_tipo_,
+    REXLOG_INFO("[fh2 nativo] cache de buscas: ENCENDIDA, {} MB (maxStorageBufferRange {} MB) en el tipo de memoria {} "
+                "({}){}",
+                cache_buscas_.Tamano() >> 20, rango >> 20, subida_tipo_,
                 subida_coherente_ ? "coherente" : "se publica antes de enviar",
                 cache_buscas_comprobar_ ? "; comprobando cada acierto con XXH3" : "");
   }
@@ -16004,7 +16045,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   VkDeviceSize cache_buscas_escrito_min_ = ~VkDeviceSize(0), cache_buscas_escrito_max_ = 0;
   uint64_t envios_llenos_buscas_ = 0;  // submissions forced because its segments were all in use
   uint64_t buscas_sin_sitio_ = 0;      // fetches left empty for want of room (expected 0)
-  static constexpr uint32_t kSegmentosCacheBuscas = 10;                  // 40 MB of 4 MB segments
+  static constexpr uint32_t kSegmentosCacheBuscas = 10;  // 40 MB of 4 MB segments; twice with 8 GB of RAM
   static constexpr VkDeviceSize kBuscasTransitoria = VkDeviceSize(6) << 20;  // per work slot
   VkDeviceSize buscas_transitoria_usado_ = 0;  // in the current slot's area
   // fh2_nativo_cache_vertices (CrearCacheVertices). Ring only, except the write watch (CacheVerticesEntreFotogramas).

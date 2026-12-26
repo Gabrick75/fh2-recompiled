@@ -48,6 +48,7 @@ ReXGlue SDK v0.10.0.
 | [inja](https://github.com/pantor/inja) | MIT |
 | [Tracy](https://github.com/wolfpld/tracy) | BSD-3-Clause |
 | AES-128 by LuoPeng | MIT |
+| [Snapdragon Game Super Resolution 1](https://github.com/SnapdragonGameStudios/snapdragon-gsr) by Qualcomm Innovation Center, Inc. (`sdk/src/ui/shaders/guest_output_sgsr.ps.glsl`, license in `LICENSE-SGSR.txt` next to it) | BSD-3-Clause |
 | [AndroidX](https://developer.android.com/jetpack/androidx) (core, documentfile, appcompat) | Apache-2.0 |
 | [Material Components for Android](https://github.com/material-components/material-components-android) | Apache-2.0 |
 | [libadrenotools](https://github.com/bylaws/libadrenotools) by Billy Laws, with linkernsbypass (custom Vulkan drivers on Android), stored whole in `sdk/thirdparty/libadrenotools` as in nfsmw-android: it is not part of ReXGlue SDK | BSD-2-Clause |

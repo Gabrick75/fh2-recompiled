@@ -193,8 +193,8 @@ REXCVAR_DEFINE_INT32(present_safe_area_y, 90, "UI/Presenter",
 
 #if defined(REX_HAS_FIDELITYFX_SDK)
 REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter",
-                      "Guest output effect: bilinear, cas, fsr, fsr2, fsr3")
-    .allowed({"bilinear", "cas", "fsr", "fsr2", "fsr3"})
+                      "Guest output effect: bilinear, sgsr (Vulkan), cas, fsr, fsr2, fsr3")
+    .allowed({"bilinear", "sgsr", "cas", "fsr", "fsr2", "fsr3"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 REXCVAR_DEFINE_DOUBLE(present_cas_additional_sharpness,
@@ -223,10 +223,17 @@ REXCVAR_DEFINE_STRING(
     .allowed({"auto", "nativeaa", "quality", "balanced", "performance", "ultra_performance"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 #else
-REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter", "Guest output effect: bilinear")
-    .allowed({"bilinear"})
+REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter",
+                      "Guest output effect: bilinear, sgsr (Vulkan)")
+    .allowed({"bilinear", "sgsr"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 #endif
+
+REXCVAR_DEFINE_INT32(present_effect_alternate_s, 0, "UI/Presenter",
+                     "Measurement: switch the guest output effect every this many seconds (bilinear, sgsr and fsr "
+                     "where there is one) and log the paints per second and the GPU time of each. 0 = off")
+    .range(0, 60)
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 REXCVAR_DEFINE_BOOL(present_dither, false, "UI/Presenter",
                     "Enable output dithering in the final present pass")
@@ -243,6 +250,9 @@ GuestOutputPaintConfig::Effect ParsePresentEffect(const std::string& effect_name
   std::string lowered = effect_name;
   std::transform(lowered.begin(), lowered.end(), lowered.begin(),
                  [](unsigned char c) { return char(std::tolower(c)); });
+  if (lowered == "sgsr") {
+    return GuestOutputPaintConfig::Effect::kSgsr;
+  }
 #if defined(REX_HAS_FIDELITYFX_SDK)
   if (lowered == "cas") {
     return GuestOutputPaintConfig::Effect::kCas;
@@ -845,6 +855,7 @@ void Presenter::SetGuestOutputPaintConfigFromUIThread(const GuestOutputPaintConf
       new_config.GetCasAdditionalSharpness()) {
     modified = true;
     if (new_config.GetEffect() == GuestOutputPaintConfig::Effect::kCas ||
+        new_config.GetEffect() == GuestOutputPaintConfig::Effect::kSgsr ||
         new_config.GetEffect() == GuestOutputPaintConfig::Effect::kFsr ||
         new_config.GetEffect() == GuestOutputPaintConfig::Effect::kFsr2 ||
         new_config.GetEffect() == GuestOutputPaintConfig::Effect::kFsr3) {
@@ -979,6 +990,20 @@ std::unique_lock<std::mutex> Presenter::ConsumeGuestOutput(
     // UI thread.
     std::unique_lock<std::mutex> config_lock(guest_output_paint_config_mutex_);
     *paint_config_out = guest_output_paint_config_;
+    static const int32_t alternate_s = REXCVAR_GET(present_effect_alternate_s);
+    if (alternate_s > 0) {
+      static constexpr GuestOutputPaintConfig::Effect kEffects[] = {
+          GuestOutputPaintConfig::Effect::kBilinear,
+          GuestOutputPaintConfig::Effect::kSgsr,
+#if defined(REX_HAS_FIDELITYFX_SDK)
+          GuestOutputPaintConfig::Effect::kFsr,
+#endif
+      };
+      static const auto start = std::chrono::steady_clock::now();
+      const auto elapsed =
+          std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count();
+      paint_config_out->SetEffect(kEffects[size_t(elapsed / alternate_s) % std::size(kEffects)]);
+    }
   }
 
   // Lock the mutex to make sure the image that will be acquired now is owned
@@ -1201,6 +1226,14 @@ Presenter::GuestOutputPaintFlow Presenter::GetGuestOutputPaintFlow(
   // render target size.
   uint32_t output_width_clamped = std::min(output_width, max_rt_width);
   uint32_t output_height_clamped = std::min(output_height, max_rt_height);
+
+  // SGSR goes to the output size in one pass. It has nothing to rebuild without enlarging: bilinear, below.
+  if (config.GetEffect() == GuestOutputPaintConfig::Effect::kSgsr &&
+      (properties.frontbuffer_width < output_width || properties.frontbuffer_height < output_height)) {
+    flow.effect_output_sizes[flow.effect_count] = std::make_pair(output_width, output_height);
+    flow.effects[flow.effect_count++] = GuestOutputPaintEffect::kSgsr;
+  }
+
 
 #if defined(REX_HAS_FIDELITYFX_SDK)
   if (config.GetEffect() == GuestOutputPaintConfig::Effect::kCas ||
