@@ -30,6 +30,9 @@ enum Tipo : uint32_t {
 
 // fh2_nativo_anillo_alternar_s: true in the windows that measure the ring's old paths. Ring thread only.
 inline bool g_anillo_antiguo = false;
+// The same with fh2_nativo_anillo_alternar_que = 1: 40 MB of fetch cache, no texture samples, no zero-base vertices.
+inline bool g_caches_antiguas = false;
+inline uint64_t g_envios_forzados = 0;  // submissions a full buffer or fetch area forced. Ring thread only.
 inline std::atomic<uint64_t> g_ns[kNumTipos];
 inline std::atomic<uint64_t> g_veces[kNumTipos];
 inline std::atomic<uint32_t> g_vtabla_medio{0};    // vtable of the object of the last call to sub_826E8EE8

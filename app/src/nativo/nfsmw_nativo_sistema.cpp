@@ -433,6 +433,11 @@ REXCVAR_DEFINE_INT32(fh2_nativo_anillo_alternar_s, 0, "FH2",
                      "fh2_nativo_indices16_reinicio off and on, and logs the ring's CPU time per draw. 0 = no")
     .range(0, 600)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(fh2_nativo_anillo_alternar_que, 0, "FH2",
+                     "Native renderer, measurement: what fh2_nativo_anillo_alternar_s switches. 0 = the short packet loop "
+                     "and the 16-bit strips; 1 = the larger fetch cache, the texture samples and the zero-base vertices")
+    .range(0, 1)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(fh2_nativo_biblioteca_dir, "", "FH2",
                       "Native renderer: another folder to look for fh2_shaders.nfsp in when the game is read from a "
                       "disc image (the launcher passes the game folder)")
@@ -4281,18 +4286,23 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       ab_inicio_ = ahora;
       ab_cpu_ = CpuDelHilo();
       ab_dibujos_ = dibujos_.load(std::memory_order_relaxed);
+      ab_envios_ = nfsmw::esperas::g_envios_forzados;
     }
     if (ahora - ab_inicio_ < std::chrono::seconds(segundos) || ab_swaps_ == 0) {
       ++ab_swaps_;
       return;
     }
+    static const bool caches = REXCVAR_GET(fh2_nativo_anillo_alternar_que) == 1;
+    bool& antiguo = caches ? nfsmw::esperas::g_caches_antiguas : nfsmw::esperas::g_anillo_antiguo;
     const double s = std::chrono::duration<double>(ahora - ab_inicio_).count();
     const uint64_t dibujos = dibujos_.load(std::memory_order_relaxed) - ab_dibujos_;
     const uint64_t cpu = CpuDelHilo() - ab_cpu_;
-    REXLOG_INFO("[fh2 nativo] anillo A/B {}: {:.1f} fps, {:.0f} draws/frame, ring CPU {:.3f} us/draw, {:.2f} ms/frame",
-                nfsmw::esperas::g_anillo_antiguo ? "OLD" : "NEW", ab_swaps_ / s, double(dibujos) / ab_swaps_,
-                double(cpu) / 1000.0 / double(std::max<uint64_t>(dibujos, 1)), double(cpu) / 1e6 / ab_swaps_);
-    nfsmw::esperas::g_anillo_antiguo = !nfsmw::esperas::g_anillo_antiguo;
+    REXLOG_INFO("[fh2 nativo] anillo A/B {}: {:.1f} fps, {:.0f} draws/frame, ring CPU {:.3f} us/draw, {:.2f} ms/frame, "
+                "{} forced submits",
+                antiguo ? "OLD" : "NEW", ab_swaps_ / s, double(dibujos) / ab_swaps_,
+                double(cpu) / 1000.0 / double(std::max<uint64_t>(dibujos, 1)), double(cpu) / 1e6 / ab_swaps_,
+                nfsmw::esperas::g_envios_forzados - ab_envios_);
+    antiguo = !antiguo;
     paquetes_rapidos_ = REXCVAR_GET(fh2_nativo_paquetes_rapidos) && !nfsmw::esperas::g_anillo_antiguo;
     ab_swaps_ = 0;
   }
@@ -4312,6 +4322,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   uint64_t ab_cpu_ = 0;
   uint64_t ab_dibujos_ = 0;
   uint64_t ab_swaps_ = 0;
+  uint64_t ab_envios_ = 0;
 #endif
 
   void BuferIndirecto(uint32_t direccion, uint32_t palabras, int profundidad) {

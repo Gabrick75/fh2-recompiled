@@ -3965,6 +3965,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         ++envios_llenos_compartidas_;
       }
       envios_llenos_buscas_ += buscas_llenas ? 1 : 0;
+      ++nfsmw::esperas::g_envios_forzados;
       ns_envios_llenos_ += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                         std::chrono::steady_clock::now() - antes_envio)
                                         .count());
@@ -4619,7 +4620,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
      */
     bool base_cero = false;
     uint32_t primer_vertice = 0;  // offset / stride: where the copy starts, in vertices
-    if (vertices_base_cero_ && entrada->enlaces.size() == 1) {
+    if (vertices_base_cero_ && entrada->enlaces.size() == 1 && !nfsmw::esperas::g_caches_antiguas) {
       const VkDeviceSize zancada = entrada->enlaces[0].zancada;
       if (offsets_vertices[0] % zancada == 0) {
         base_cero = ComprobarBaseCero(offsets_vertices[0], zancada, origenes[0].bytes, vmin,
@@ -6511,6 +6512,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       cache_indices_.NuevaRanura(ranura);
     }
     if (cache_buscas_activo_) {
+      cache_buscas_.Limitar(nfsmw::esperas::g_caches_antiguas ? kSegmentosCacheBuscas
+                                                              : CacheVerticesEntreFotogramas::kMaxSegmentos);
       cache_buscas_.NuevaRanura(ranura);
       buscas_transitoria_usado_ = 0;
     }
@@ -11252,7 +11255,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         }
         const uint64_t bytes_completa = extension + extension_mips;
         const uint64_t bytes_de_muestra = BytesMuestra(extension) + BytesMuestra(extension_mips);
-        const bool con_muestra = muestreo_huellas_ > 0 && !textura.sin_muestreo && textura.imagen.preparada && textura.intervalo >= 4 &&
+        const bool con_muestra = muestreo_huellas_ > 0 && !textura.sin_muestreo &&
+                                 !nfsmw::esperas::g_caches_antiguas && textura.imagen.preparada && textura.intervalo >= 4 &&
                                  bytes_de_muestra * 2 <= bytes_completa;
         const bool muestra_util = con_muestra && textura.intervalo >= 8 && textura.muestra_valida;
         const bool solo_muestra = muestra_util && muestras_comprobadas_ >= kMuestrasAComprobar &&
