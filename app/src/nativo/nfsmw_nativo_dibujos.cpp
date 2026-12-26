@@ -4616,7 +4616,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     if (vertices_base_cero_ && entrada->enlaces.size() == 1) {
       const VkDeviceSize zancada = entrada->enlaces[0].zancada;
       if (offsets_vertices[0] % zancada == 0) {
-        base_cero = ComprobarBaseCero(offsets_vertices[0], zancada, origenes[0].bytes, vmin, primer_vertice);
+        base_cero = ComprobarBaseCero(offsets_vertices[0], zancada, origenes[0].bytes, vmin,
+                                      enlace_en_cache_[0] ? cache_tamano_real_
+                                                          : std::min(kTamanoSubida, subida_tamano_real_),
+                                      primer_vertice);
       } else {
         ++base_cero_desalineados_;
       }
@@ -5462,14 +5465,15 @@ class DibujosVulkanImpl final : public DibujosVulkan {
    * usual. Self-checking guard: the first kBaseCeroAComprobar draws, then 1 in 4,096, redo the computation
    * backwards in 64 bits (the first vertex the GPU reads falls on the first byte of the copy, with and
    * without indices), and check that vertexOffset fits in a signed 32-bit value and that the copy fits in
-   * the buffer. On a single difference: that draw binds as usual, DIFERENCIA in the log and the path is off
+   * its buffer, 'tamano_bufer': the upload buffer or the vertex cache's, which is larger on phones with 8 GB of
+   * RAM (against the upload buffer's 64 MB, a copy past them was a false DIFERENCIA). On a single difference: that draw binds as usual, DIFERENCIA in the log and the path is off
    * for the session.
    */
   bool ComprobarBaseCero(VkDeviceSize offset, VkDeviceSize zancada, uint64_t bytes, uint32_t vmin,
-                         uint32_t& primer_vertice) {
+                         VkDeviceSize tamano_bufer, uint32_t& primer_vertice) {
     const VkDeviceSize primero = offset / zancada;
     if (primero > VkDeviceSize(INT32_MAX)) {
-      return false;  // does not fit in firstVertex/vertexOffset (cannot happen with a 64 MB buffer)
+      return false;  // does not fit in firstVertex/vertexOffset (cannot happen with these buffers)
     }
     const uint64_t n = ++base_cero_comprobados_;
     if (n <= kBaseCeroAComprobar || (n & 4095) == 0) {
@@ -5477,13 +5481,13 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       const bool bien = primero * zancada == offset &&
                         (desplazamiento + int64_t(vmin)) * int64_t(zancada) == int64_t(offset) &&
                         desplazamiento >= int64_t(INT32_MIN) && desplazamiento <= int64_t(INT32_MAX) &&
-                        offset + bytes <= kTamanoSubida && offset + bytes <= subida_tamano_real_;
+                        offset + bytes <= tamano_bufer;
       if (!bien) {
         vertices_base_cero_apagado_ = true;
         vertices_base_cero_ = false;
-        REXLOG_ERROR("[nativo] C6 vertices base cero: DIFERENCIA (offset {} zancada {} bytes {} vmin {} primero {}): "
+        REXLOG_ERROR("[nativo] C6 vertices base cero: DIFERENCIA (offset {} zancada {} bytes {} vmin {} primero {} bufer {}): "
                      "este dibujo y los demas de la sesion enlazan como siempre",
-                     offset, zancada, bytes, vmin, primero);
+                     offset, zancada, bytes, vmin, primero, tamano_bufer);
         return false;
       }
       if (n == kBaseCeroAComprobar) {
