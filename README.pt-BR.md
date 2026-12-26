@@ -171,7 +171,7 @@ Problemas conhecidos:
 1. Baixe o APK em [Releases](../../releases) e instale, ou instale a sua própria build com
    `adb install -r android/app/build/outputs/apk/release/app-release.apk`. Builds assinadas com chaves
    diferentes (a dos Releases e a sua) não se atualizam entre si: desinstale uma antes de instalar a outra.
-2. Dê o jogo ao launcher: escolha a imagem do seu disco (.iso) em **Jogo e saves**, que é lida no lugar, ou copie
+2. Dê o jogo ao launcher: escolha a imagem do seu disco (.iso) em **Jogo, Saves e MODS**, que é lida no lugar, ou copie
    os arquivos extraídos do jogo para `Armazenamento interno/jogos/ForzaHorizon2`, por exemplo com
    `adb push assets/game_root /sdcard/jogos/ForzaHorizon2`.
 3. Conceda o acesso a arquivos que o launcher pedir e toque em **Jogar**.
