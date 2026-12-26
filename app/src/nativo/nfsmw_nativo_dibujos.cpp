@@ -3218,7 +3218,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       // The conversion below writes 16-bit indices only on this path; a restart index that is not 0xFFFF, an added
       // offset or 32-bit guest indices come out as 32 bits, twice the guest size for 16-bit ones.
 #if defined(FH2_RECOMP)
-      const bool reinicio_de_16 = reinicio && indice_reinicio == 0xFFFF && indices16_reinicio_;
+      const bool reinicio_de_16 = reinicio && indice_reinicio == 0xFFFF && indices16_reinicio_ &&
+                                  !nfsmw::esperas::g_anillo_antiguo;
 #else
       constexpr bool reinicio_de_16 = false;
 #endif

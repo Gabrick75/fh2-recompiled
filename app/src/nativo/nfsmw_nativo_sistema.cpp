@@ -424,6 +424,15 @@ REXCVAR_DEFINE_INT32(nfsmw_nativo_oclusion_escala, 0, "NFSMW",
 // left the GPU idle 40 % of the time and its clock at the minimum), the work is submitted and the fence and every
 // guest write behind it are held until that submission is done. The ring keeps recording meanwhile; before it waits
 // for the CPU (WAIT_REG_MEM) or for work, it lets them all out.
+REXCVAR_DEFINE_BOOL(fh2_nativo_paquetes_rapidos, true, "FH2",
+                    "Native renderer: the commonest packets of an indirect buffer (padding, constants, state, bin masks) "
+                    "go through a short loop. Same registers. false = every packet through the general path")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(fh2_nativo_anillo_alternar_s, 0, "FH2",
+                     "Native renderer, measurement: every N seconds switches fh2_nativo_paquetes_rapidos and "
+                     "fh2_nativo_indices16_reinicio off and on, and logs the ring's CPU time per draw. 0 = no")
+    .range(0, 600)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(fh2_nativo_biblioteca_dir, "", "FH2",
                       "Native renderer: another folder to look for fh2_shaders.nfsp in when the game is read from a "
                       "disc image (the launcher passes the game folder)")
@@ -2140,6 +2149,9 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         }
         TrazaSwap();
         Presentar();
+#if defined(FH2_RECOMP)
+        AlternarAnillo();  // Measurement only
+#endif
         AnotarJuegoPorDelante();  // Measurement only
         break;
       }
@@ -2394,6 +2406,11 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         if (base != UINT32_MAX) {
           const uint8_t* origen = memory_->TranslatePhysical(direccion);
           const uint32_t indice = base + (tipo_indice & 0x7FF);
+#if defined(FH2_RECOMP)
+          if (paquetes_rapidos_ && mips_reflejo_.empty() && RegistrosRapidos(indice, cantidad, origen)) {
+            break;
+          }
+#endif
           for (uint32_t i = 0; i < cantidad; ++i) {
             EscribirRegistro(indice + i, rex::memory::load_and_swap<uint32_t>(origen + size_t(i) * 4));
           }
@@ -4161,6 +4178,142 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     return textura;
   }
 
+#if defined(FH2_RECOMP)
+  // Registers [indice, indice + n) from big-endian guest words, as EscribirRegistrosEnBloque leaves them, for the ranges
+  // without side effects that lie inside one class. False, and nothing written, for any other.
+  bool RegistrosRapidos(uint32_t indice, uint32_t n, const uint8_t* origen) {
+    const uint32_t fin = indice + n;
+    uint32_t* destino = registros_.data() + indice;
+    if (indice >= 0x4000) {
+      if (fin <= 0x4400) {
+        generacion_constantes_vs_ += CopiarConCambio(destino, origen, n);
+        constantes_escritas_ += n;
+      } else if (indice >= 0x4400 && fin <= 0x4800) {
+        generacion_constantes_ps_ += CopiarConCambio(destino, origen, n);
+        constantes_escritas_ += n;
+      } else if (indice >= kRegFetchPrimero && fin <= kRegFetchUltimo + 1) {
+        generacion_fetch_ += CopiarConCambio(destino, origen, n);
+        fetch_escritas_ += n;
+      } else if (indice > kRegFetchUltimo && fin <= kNumRegistros) {
+        CopiarConCambio(destino, origen, n);
+      } else {
+        return false;
+      }
+      return true;
+    }
+    // Render state: the registers with side effects are all below 0x2000.
+    static_assert(kRegRampaUltimo < 0x2000 && rex::graphics::XE_GPU_REG_COHER_STATUS_HOST < 0x2000 &&
+                  rex::graphics::XE_GPU_REG_SCRATCH_REG7 < 0x2000);
+    if (indice < 0x2000 || fin > 0x4000) {
+      return false;
+    }
+    bool encuadre = false;
+    for (uint32_t i = 0; i < n; ++i) {
+      const uint32_t nuevo = rex::memory::load_and_swap<uint32_t>(origen + size_t(i) * 4);
+      if (destino[i] != nuevo) {
+        destino[i] = nuevo;
+        encuadre |= EsRegistroDeEncuadre(indice + i);
+      }
+    }
+    generacion_encuadre_ += encuadre;
+    return true;
+  }
+
+  // The packets an indirect buffer is mostly made of (a third is padding, a quarter registers, a sixth bin masks), up to
+  // the first one that needs Paquete. The one packet in kCronometroPaquetesCada that is timed goes to Paquete too, so
+  // "tiempos por paquete" keeps the general path's cost for all of them.
+  void PaquetesRapidos(Lector& lector) {
+    if (!paquetes_rapidos_ || registros_en_bloque_ <= 0 || registros_vectoriales_ <= 0 ||
+        bloques_verificados_ < kBloquesAVerificar || !mips_reflejo_.empty()) {
+      return;
+    }
+    const uint32_t antes = lector.pos;
+    uint32_t pos = lector.pos;
+    uint64_t paquetes = 0;
+    uint64_t registros = 0;
+    uint64_t palabras = 0;
+    uint64_t libres = kCronometroPaquetesCada - 1 - (cronometro_paquetes_ & (kCronometroPaquetesCada - 1));
+    while (pos < lector.fin && libres != 0) {
+      const uint8_t* const p = lector.base + size_t(pos) * 4;
+      const uint32_t paquete = rex::memory::load_and_swap<uint32_t>(p);
+      const uint32_t tipo = paquete >> 30;
+      if (tipo == 2) {  // padding
+        ++pos;
+      } else if (tipo == 0) {
+        const uint32_t n = ((paquete >> 16) & 0x3FFF) + 1;
+        if (!paquete || (paquete & 0x8000) || lector.fin - pos <= n ||
+            !RegistrosRapidos(paquete & 0x7FFF, n, p + 4)) {
+          break;
+        }
+        pos += 1 + n;
+        ++registros;
+        palabras += n;
+      } else if ((paquete & 0xFFFF7F01) == 0xC0006000 && lector.fin - pos >= 2) {
+        // PM4_SET_BIN_MASK_LO, one word, not predicated.
+        static_assert(xenos::PM4_SET_BIN_MASK_LO == 0x60);
+        bin_mask_ = (bin_mask_ & 0xFFFFFFFF00000000ull) | rex::memory::load_and_swap<uint32_t>(p + 4);
+        SumarSoloAnillo(opcodes_[xenos::PM4_SET_BIN_MASK_LO]);
+        ++cuenta_opcode_[xenos::PM4_SET_BIN_MASK_LO];
+        pos += 2;
+      } else {
+        break;
+      }
+      ++paquetes;
+      --libres;
+    }
+    if (pos != antes) {
+      lector.pos = pos;
+      cronometro_paquetes_ += paquetes;
+      SumarSoloAnillo(paquetes_, decltype(paquetes_.load())(paquetes));
+      cuenta_registros_ += registros;
+      palabras_bloque_ += palabras;
+    }
+  }
+
+  // fh2_nativo_anillo_alternar_s: each window ends with the ring thread's CPU time per draw.
+  void AlternarAnillo() {
+    static const int32_t segundos = REXCVAR_GET(fh2_nativo_anillo_alternar_s);
+    if (segundos <= 0) {
+      return;
+    }
+    const auto ahora = Reloj::now();
+    if (ab_swaps_ == 0) {
+      ab_inicio_ = ahora;
+      ab_cpu_ = CpuDelHilo();
+      ab_dibujos_ = dibujos_.load(std::memory_order_relaxed);
+    }
+    if (ahora - ab_inicio_ < std::chrono::seconds(segundos) || ab_swaps_ == 0) {
+      ++ab_swaps_;
+      return;
+    }
+    const double s = std::chrono::duration<double>(ahora - ab_inicio_).count();
+    const uint64_t dibujos = dibujos_.load(std::memory_order_relaxed) - ab_dibujos_;
+    const uint64_t cpu = CpuDelHilo() - ab_cpu_;
+    REXLOG_INFO("[fh2 nativo] anillo A/B {}: {:.1f} fps, {:.0f} draws/frame, ring CPU {:.3f} us/draw, {:.2f} ms/frame",
+                nfsmw::esperas::g_anillo_antiguo ? "OLD" : "NEW", ab_swaps_ / s, double(dibujos) / ab_swaps_,
+                double(cpu) / 1000.0 / double(std::max<uint64_t>(dibujos, 1)), double(cpu) / 1e6 / ab_swaps_);
+    nfsmw::esperas::g_anillo_antiguo = !nfsmw::esperas::g_anillo_antiguo;
+    paquetes_rapidos_ = REXCVAR_GET(fh2_nativo_paquetes_rapidos) && !nfsmw::esperas::g_anillo_antiguo;
+    ab_swaps_ = 0;
+  }
+
+  static uint64_t CpuDelHilo() {
+#if defined(CLOCK_THREAD_CPUTIME_ID)
+    timespec t{};
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
+#else
+    return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(Reloj::now().time_since_epoch()).count());
+#endif
+  }
+
+  bool paquetes_rapidos_ = REXCVAR_GET(fh2_nativo_paquetes_rapidos);
+  Reloj::time_point ab_inicio_{};
+  uint64_t ab_cpu_ = 0;
+  uint64_t ab_dibujos_ = 0;
+  uint64_t ab_swaps_ = 0;
+#endif
+
   void BuferIndirecto(uint32_t direccion, uint32_t palabras, int profundidad) {
     SumarSoloAnillo(indirectos_);
     if (trazando_) {  // diagnostic: the frame trace also lists the indirect buffers
@@ -4171,6 +4324,12 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     lector.pos = 0;
     lector.fin = palabras;
     while (lector.Pendientes()) {
+#if defined(FH2_RECOMP)
+      PaquetesRapidos(lector);
+      if (!lector.Pendientes()) {
+        break;
+      }
+#endif
       if (!Paquete(lector, profundidad)) {
         if (trazando_) {
           REXLOG_INFO("[traza] IB {:08X} cortado en la palabra {} de {}", direccion, lector.pos, palabras);

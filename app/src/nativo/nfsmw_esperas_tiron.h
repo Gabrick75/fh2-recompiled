@@ -28,6 +28,8 @@ enum Tipo : uint32_t {
   kNumTipos
 };
 
+// fh2_nativo_anillo_alternar_s: true in the windows that measure the ring's old paths. Ring thread only.
+inline bool g_anillo_antiguo = false;
 inline std::atomic<uint64_t> g_ns[kNumTipos];
 inline std::atomic<uint64_t> g_veces[kNumTipos];
 inline std::atomic<uint32_t> g_vtabla_medio{0};    // vtable of the object of the last call to sub_826E8EE8
