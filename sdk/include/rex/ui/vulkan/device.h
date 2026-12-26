@@ -170,6 +170,14 @@ class VulkanDevice {
 
     bool dynamicRendering = false;
 
+    // Only enabled with present_frame_gen, for ZeroFG.
+
+    bool synchronization2 = false;
+    bool shaderStorageImageExtendedFormats = false;
+    bool shaderFloat16 = false;
+    VkPhysicalDeviceSubgroupProperties subgroup = {};
+    VkPhysicalDeviceSubgroupSizeControlProperties subgroupSizeControl = {};
+
     // VK_EXT_non_seamless_cube_map (#423)
 
     bool nonSeamlessCubeMap = false;

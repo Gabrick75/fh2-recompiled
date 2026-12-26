@@ -755,9 +755,10 @@ class Presenter {
   // mechanisms that allow for doing so as described earlier. Returns UINT32_MAX
   // as the mailbox index if the image is inactive (if it's active, it has
   // proper properties though).
+  // newest = false: the image acquired last time again, even if there is a newer one ready.
   [[nodiscard]] std::unique_lock<std::mutex> ConsumeGuestOutput(
       uint32_t& mailbox_index_or_max_if_inactive_out, GuestOutputProperties* properties_out,
-      GuestOutputPaintConfig* paint_config_out);
+      GuestOutputPaintConfig* paint_config_out, bool newest = true);
   // The properties are passed explicitly, not taken from the current acquired
   // image, so it can be called for a copy of the acquired image's properties
   // outside the consumer lock if the implementation has its own synchronization
@@ -811,11 +812,16 @@ class Presenter {
    * frames. The presenter's own thread then paints twice per guest frame (PaintFromPaintThread): first
    * with paint_intermediate_ set, which the implementation answers by painting the frame in the middle
    * and setting intermediate_painted_ (or by painting the real frame when there is no previous one), and
-   * half a frame later the real one. Both flags belong to whoever paints (paint_mode_mutex_).
+   * half a frame later the real one, with paint_same_guest_output_ set: the guest frame of the frame in the
+   * middle just painted, not a newer one that has arrived since. The flags belong to whoever paints
+   * (paint_mode_mutex_).
    */
   virtual bool IsFrameGenAvailable() const { return false; }
   bool paint_intermediate_ = false;
   bool intermediate_painted_ = false;
+  bool paint_same_guest_output_ = false;
+  // present_frame_gen_min_fps: the game is too slow, only its real frames are painted. The paint thread sets it.
+  std::atomic<bool> frame_gen_paused_{false};
 
   // For calling from the painting implementations if requested.
   void ExecuteUIDrawersFromUIThread(UIDrawContext& ui_draw_context);
@@ -976,6 +982,11 @@ class Presenter {
   // Only from the UI thread, when switching to kGuestOutputThreadImmediately.
   void StartPaintThreadFromUIThread();
   // (ShutdownPaintThread is above, among the protected members: the derived destructor calls it.)
+  // present_frame_gen: waits, before a new guest frame replaces the one in the mailbox, until the paint thread has
+  // taken that one.
+  void AwaitGuestOutputTakenByPaintThread();
+  // Pauses and resumes present_frame_gen by the game's frame rate. Once per frame, from the paint thread.
+  void UpdateFrameGenPause(std::chrono::steady_clock::time_point now);
   // From the game thread: mark and wake. It neither paints nor waits for anyone.
   void RequestPaintFromPaintThread();
   // The body of one paint on the dedicated thread, with paint_mode_mutex_ held throughout as the
@@ -1100,6 +1111,13 @@ class Presenter {
   uint64_t paint_thread_ventana_n_ = 0;
   double paint_thread_espera_media_us_ = 0.0;
   bool paint_thread_pending_ = false;
+  bool paint_thread_painting_ = false;
+  // UpdateFrameGenPause: the window the game's frames are counted in, and since when it is paused or not.
+  std::chrono::steady_clock::time_point frame_gen_pause_last_{};
+  std::chrono::steady_clock::time_point frame_gen_pause_window_start_{};
+  std::chrono::steady_clock::time_point frame_gen_pause_changed_{};
+  uint64_t frame_gen_pause_window_frames_ = 0;
+  double frame_gen_resume_wait_s_ = 0.0;
   bool paint_thread_shutdown_ = false;
   // For the log every 600: if "descartados" rises, frames are being dropped (this once happened with
   // an invisible ImGuiDialog that forced painting on the UI thread).

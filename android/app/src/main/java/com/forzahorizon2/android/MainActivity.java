@@ -933,7 +933,8 @@ public final class MainActivity extends AppCompatActivity {
                     // B19: in 3 tiles the native renderer only shows the bottom one (black and grey bands above).
                     tr(R.string.turned_off_it_breaks_the_game));
             onePass.setVisibility(View.GONE);  // off breaks the native renderer: kept on, out of the player's way
-            LinearLayout performance = ui.group(fpsLimitRow(), frameGenRow(), onePass,
+            LinearLayout frameGenEngine = frameGenEngineRow();
+            LinearLayout performance = ui.group(fpsLimitRow(), frameGenRow(frameGenEngine), frameGenEngine, onePass,
                     ui.toggleRow(tr(R.string.deferred_scene_copy),
                             tr(R.string.experimental_the_copy_of_the_finished),
                             GameOptions.flag(this, GameOptions.LAZY_COMPOSITE),
@@ -973,9 +974,11 @@ public final class MainActivity extends AppCompatActivity {
             rendererOptions.addView(image);
 
             rendererOptions.addView(ui.header(tr(R.string.emulated_performance)));
-            rendererOptions.addView(ui.group(
+            LinearLayout frameGenEngine = frameGenEngineRow();
+            LinearLayout performance = ui.group(
                     fpsLimitRow(),
-                    frameGenRow(),
+                    frameGenRow(frameGenEngine),
+                    frameGenEngine,
                     onePassRow(tr(R.string.the_game_draws_the_scene_in)),
                     ui.toggleRow(tr(R.string.direct_copies_to_textures),
                             tr(R.string.experimental_when_the_game_copies_an),
@@ -984,7 +987,8 @@ public final class MainActivity extends AppCompatActivity {
                     ui.toggleRow(tr(R.string.compile_shaders_in_the_background),
                             tr(R.string.off_the_game_waits_for_each),
                             GameOptions.flag(this, GameOptions.ASYNC_SHADERS),
-                            v -> GameOptions.flag(this, GameOptions.ASYNC_SHADERS, v))));
+                            v -> GameOptions.flag(this, GameOptions.ASYNC_SHADERS, v)));
+            rendererOptions.addView(performance);
         }
         if (!SHOW_NOT_APPLIED) return;
         rendererOptions.addView(ui.header(tr(R.string.not_applied_yet)));
@@ -1052,13 +1056,47 @@ public final class MainActivity extends AppCompatActivity {
 
     // present_frame_gen: a frame in the middle of every two the game makes. Both renderers (it works on the images).
     // Marked in red as a beta under its description: the generated frames still have known artefacts.
-    private LinearLayout frameGenRow() {
+    // engine: frameGenEngineRow, in the same group under this one, only there while this is on.
+    private LinearLayout frameGenRow(LinearLayout engine) {
         LinearLayout row = ui.toggleRow(tr(R.string.frame_gen), tr(R.string.frame_gen_description),
                 GameOptions.flag(this, GameOptions.FRAME_GEN),
-                v -> GameOptions.flag(this, GameOptions.FRAME_GEN, v));
+                v -> {
+                    GameOptions.flag(this, GameOptions.FRAME_GEN, v);
+                    engine.setVisibility(v ? View.VISIBLE : View.GONE);
+                    Menu.refreshDividers((LinearLayout) engine.getParent());
+                    if (v) Menu.enter(engine);
+                });
         TextView beta = ui.text(tr(R.string.frame_gen_beta), 13, Menu.RED, true);
         beta.setPadding(0, ui.dp(4), 0, 0);
         ((LinearLayout) Menu.descriptionOf(row).getParent()).addView(beta);
+        return row;
+    }
+
+    // present_frame_gen_engine: what makes the frames. FH2 has known faults, so it is only stored once the player
+    // confirms it; otherwise the control goes back to ZeroFG.
+    private LinearLayout frameGenEngineRow() {
+        String[] engines = {"zerofg", "fh2"};
+        SegmentedControl control = new SegmentedControl(this, new String[] {"ZeroFG 1.3", "FH2"});
+        Runnable show = () -> control.choose(
+                "fh2".equals(GameOptions.get(this, GameOptions.FRAME_GEN_ENGINE)) ? 1 : 0, true);
+        show.run();
+        control.setOnChoice(index -> {
+            if (index == 0) {
+                GameOptions.set(this, GameOptions.FRAME_GEN_ENGINE, engines[0]);
+                return;
+            }
+            new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle(tr(R.string.frame_gen_fh2_question))
+                    .setMessage(tr(R.string.frame_gen_fh2_warning))
+                    .setPositiveButton(tr(R.string.frame_gen_fh2_use),
+                            (d, w) -> GameOptions.set(this, GameOptions.FRAME_GEN_ENGINE, engines[1]))
+                    .setNegativeButton(tr(R.string.cancel), null)
+                    .setOnDismissListener(d -> show.run())
+                    .show();
+        });
+        LinearLayout row = ui.stackedRow(tr(R.string.frame_gen_engine), tr(R.string.frame_gen_engine_description),
+                control);
+        row.setVisibility(GameOptions.flag(this, GameOptions.FRAME_GEN) ? View.VISIBLE : View.GONE);
         return row;
     }
 

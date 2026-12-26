@@ -180,6 +180,26 @@ REXCVAR_DEFINE_DOUBLE(present_frame_gen_margen_ms, 2.0, "UI/Presenter",
                       "juego se presenta el fotograma real")
     .range(0.0, 20.0);
 
+/*
+ * With the GPU at its limit about half of the frames in the middle were lost (1.5 to 1.8 frames on the screen per
+ * frame of the game on the S23, not 2), for two reasons:
+ *  - The game waited for the presenter after putting its new frame in the mailbox, over the one the presenter had
+ *    been told about and not taken yet. The presenter then painted the new one, and again when told about it.
+ *  - The real frame was whatever the mailbox had by then, sometimes newer than the frame in the middle just painted.
+ * A frame painted twice is its own previous frame: nothing to put in the middle.
+ */
+REXCVAR_DEFINE_BOOL(present_frame_gen_every_frame, true, "UI/Presenter",
+                    "present_frame_gen: the game gives a new frame only once the presenter has taken the previous "
+                    "one, and the real frame painted is the one the frame in the middle was made with");
+
+/*
+ * On a Moto (Adreno 610) at 13 fps, frame generation took the screen to 15 only, and about 9 of those were real: the
+ * two presents of each frame did not fit between the game's own work on the GPU.
+ */
+REXCVAR_DEFINE_INT32(present_frame_gen_min_fps, 20, "UI/Presenter",
+                     "present_frame_gen: pause while the game makes fewer frames per second than this. 0 = never")
+    .range(0, 60);
+
 REXCVAR_DEFINE_BOOL(present_letterbox, true, "UI/Presenter",
                     "Enable letterboxing for non-native aspect ratios");
 
@@ -743,6 +763,11 @@ bool Presenter::RefreshGuestOutput(
     guest_output_active_last_refresh_ = false;
   }
 
+  if (REXCVAR_GET(present_frame_gen) && REXCVAR_GET(present_frame_gen_every_frame) &&
+      !frame_gen_paused_.load(std::memory_order_relaxed)) {
+    AwaitGuestOutputTakenByPaintThread();
+  }
+
   // Make the new image the next to present on the host (the "ready" one),
   // replacing the one already specified as the next (dropping it instead of
   // enqueueing the new image after it) to achieve the lowest latency (also,
@@ -984,7 +1009,7 @@ bool Presenter::InitializeCommonSurfaceIndependent() {
 
 std::unique_lock<std::mutex> Presenter::ConsumeGuestOutput(
     uint32_t& mailbox_index_or_max_if_inactive_out, GuestOutputProperties* properties_out,
-    GuestOutputPaintConfig* paint_config_out) {
+    GuestOutputPaintConfig* paint_config_out, bool newest) {
   if (paint_config_out) {
     // Get the up-to-date guest output paint configuration settings set by the
     // UI thread.
@@ -1024,7 +1049,7 @@ std::unique_lock<std::mutex> Presenter::ConsumeGuestOutput(
   // Desired acquired = current ready.
   // Desired ready = current ready (changed only by the producer).
   uint32_t desired_acquired_and_ready =
-      (old_acquired_and_ready & ~uint32_t(3)) | (old_acquired_and_ready >> 2);
+      newest ? (old_acquired_and_ready & ~uint32_t(3)) | (old_acquired_and_ready >> 2) : old_acquired_and_ready;
   // Either the same image as during the last consumption, or a new one, is
   // satisfying. However, if it's new, using memory_order_acq_rel to acquire the
   // new ready image (to make it acquired) and to release the old acquired image
@@ -1035,6 +1060,11 @@ std::unique_lock<std::mutex> Presenter::ConsumeGuestOutput(
              std::memory_order_relaxed)) {
     desired_acquired_and_ready =
         (old_acquired_and_ready & ~uint32_t(3)) | (old_acquired_and_ready >> 2);
+  }
+  if (old_acquired_and_ready != desired_acquired_and_ready && REXCVAR_GET(present_frame_gen)) {
+    // For AwaitGuestOutputTakenByPaintThread. With the lock, not to lose the signal.
+    std::lock_guard<std::mutex> paint_thread_lock(paint_thread_mutex_);
+    paint_thread_libre_.notify_one();
   }
   uint32_t mailbox_index = desired_acquired_and_ready & 3;
   // Give the current acquired image to the caller, or UINT32_MAX if it's
@@ -1856,6 +1886,63 @@ void Presenter::ShutdownPaintThread() {
  * The timeout is a safety net, not a mechanism: if the presenter hung, the game does not hang with it.
  * When it expires, the frame is discarded as before and counted.
  */
+void Presenter::UpdateFrameGenPause(std::chrono::steady_clock::time_point now) {
+  const int32_t min_fps = REXCVAR_GET(present_frame_gen_min_fps);
+  const bool paused = frame_gen_paused_.load(std::memory_order_relaxed);
+  uint64_t frames;
+  {
+    // The game's frames, not the paints: at low rates some are never painted.
+    std::lock_guard<std::mutex> lock(paint_thread_mutex_);
+    frames = paint_thread_avisos_;
+  }
+  const auto seconds = [now](std::chrono::steady_clock::time_point since) {
+    return std::chrono::duration<double>(now - since).count();
+  };
+  // Loading, a menu closing: not the game's rate.
+  const bool gap = seconds(frame_gen_pause_last_) > 0.5;
+  frame_gen_pause_last_ = now;
+  const double window_s = seconds(frame_gen_pause_window_start_);
+  if (gap || window_s >= 3.0) {
+    const double fps = double(frames - frame_gen_pause_window_frames_) / window_s;
+    frame_gen_pause_window_start_ = now;
+    frame_gen_pause_window_frames_ = frames;
+    if (gap) {
+      return;
+    }
+    const double state_s = seconds(frame_gen_pause_changed_);
+    if (!paused && fps < double(min_fps)) {
+      // Making the frames costs the game some of its rate, so it may be fast enough only while paused: each pause
+      // soon after resuming doubles the wait for the next try.
+      frame_gen_resume_wait_s_ = state_s < 30.0 ? std::clamp(frame_gen_resume_wait_s_ * 2.0, 3.0, 60.0) : 3.0;
+      frame_gen_paused_.store(true, std::memory_order_relaxed);
+    } else if (paused && (!min_fps || (fps >= double(min_fps) * 1.1 && state_s >= frame_gen_resume_wait_s_))) {
+      frame_gen_paused_.store(false, std::memory_order_relaxed);
+    } else {
+      return;
+    }
+    frame_gen_pause_changed_ = now;
+    REXLOG_INFO("[presentador] frame gen: {} con el juego a {:.1f} fps (minimo {}); proximo intento de volver en "
+                "{:.0f} s como poco",
+                paused ? "VUELVE" : "EN PAUSA", fps, min_fps, paused ? 0.0 : frame_gen_resume_wait_s_);
+  }
+}
+
+void Presenter::AwaitGuestOutputTakenByPaintThread() {
+  if (!paint_thread_activo_.load(std::memory_order_acquire) ||
+      paint_mode_fast_.load(std::memory_order_acquire) != PaintMode::kGuestOutputThreadImmediately) {
+    return;
+  }
+  std::unique_lock<std::mutex> lock(paint_thread_mutex_);
+  // The time limit is present_hilo_espera_max_ms's safety net, as in RequestPaintFromPaintThread.
+  paint_thread_libre_.wait_for(
+      lock, std::chrono::milliseconds(std::max(1, REXCVAR_GET(present_hilo_espera_max_ms))), [this] {
+        const uint32_t acquired_and_ready =
+            guest_output_mailbox_acquired_and_ready_.load(std::memory_order_relaxed);
+        return (acquired_and_ready & 3) == (acquired_and_ready >> 2) ||
+               !(paint_thread_pending_ || paint_thread_painting_) || paint_thread_shutdown_;
+      });
+}
+
 void Presenter::RequestPaintFromPaintThread() {
   uint64_t avisos, pintados, descartados, esperas, espera_ns;
   bool rendirse = false;
@@ -1927,7 +2014,9 @@ void Presenter::RequestPaintFromPaintThread() {
           // compared is how much the presenter costs the game per frame.
           const double media_us = double(paint_thread_ventana_ns_) / 1000.0 / double(ventana);
           paint_thread_espera_media_us_ = media_us;
-          if (umbral_us > 0 && media_us > double(umbral_us)) {
+          // Not with present_frame_gen: without this thread there would be no more frames in the middle, and the
+          // waits are part of its pace (two presents per frame of the game).
+          if (umbral_us > 0 && media_us > double(umbral_us) && !REXCVAR_GET(present_frame_gen)) {
             rendirse = true;
           }
           paint_thread_ventana_ns_ = 0;
@@ -1968,7 +2057,8 @@ void Presenter::RequestPaintFromPaintThread() {
 void Presenter::PaintFromPaintThread() {
   // One paint with the usual handling around it. intermediate: present_frame_gen's frame in the middle;
   // returns whether it was painted (false: the real frame was painted instead, or nothing was).
-  const auto paint = [this](bool intermediate) {
+  // same_guest_output: of the guest frame of the last paint.
+  const auto paint = [this](bool intermediate, bool same_guest_output = false) {
     PaintResult paint_result = PaintResult::kNotPresented;
     bool intermediate_painted = false;
     {
@@ -1989,7 +2079,9 @@ void Presenter::PaintFromPaintThread() {
           if (surface_paint_connection_state_ == SurfacePaintConnectionState::kConnectedPaintable) {
             paint_intermediate_ = intermediate;
             intermediate_painted_ = false;
+            paint_same_guest_output_ = same_guest_output;
             paint_result = PaintAndPresent(false);
+            paint_same_guest_output_ = false;
             intermediate_painted = intermediate_painted_ && (paint_result == PaintResult::kPresented ||
                                                              paint_result == PaintResult::kPresentedSuboptimal);
             paint_intermediate_ = false;
@@ -2021,6 +2113,14 @@ void Presenter::PaintFromPaintThread() {
    */
   if (REXCVAR_GET(present_frame_gen) && IsFrameGenAvailable()) {
     const auto arrival = std::chrono::steady_clock::now();
+    UpdateFrameGenPause(arrival);
+    if (frame_gen_paused_.load(std::memory_order_relaxed)) {
+      // The next frame after resuming has no neighbor.
+      frame_gen_last_arrival_ = {};
+      frame_gen_last_real_done_ = {};
+      paint(false);
+      return;
+    }
     const double since_last_ms =
         frame_gen_last_arrival_ == std::chrono::steady_clock::time_point{}
             ? 1e9
@@ -2036,7 +2136,7 @@ void Presenter::PaintFromPaintThread() {
       if (wait_ms > 0.0) {
         std::this_thread::sleep_until(arrival + std::chrono::microseconds(int64_t(wait_ms * 1000.0)));
       }
-      paint(false);
+      paint(false, REXCVAR_GET(present_frame_gen_every_frame));
       // The pace as it came out, between the ends of the presents (each may wait for its vblank): from the
       // frame in the middle to the real one, and from the real one to the next frame in the middle.
       const auto real_done = std::chrono::steady_clock::now();
@@ -2095,12 +2195,18 @@ void Presenter::PaintThreadMain() {
       // Clear the mark before painting: if a new image arrives while we paint, it is marked again and we
       // go around once more. Clearing it afterwards would lose that signal.
       paint_thread_pending_ = false;
+      paint_thread_painting_ = true;
       ++paint_thread_pintados_;
       // And signal the game thread in case it was waiting for us to take this one. Inside the lock, as
       // the lost wake-up rule requires (see docs/platform-notes.md, Threads).
       paint_thread_libre_.notify_one();
     }
     PaintFromPaintThread();
+    {
+      std::lock_guard<std::mutex> lock(paint_thread_mutex_);
+      paint_thread_painting_ = false;
+      paint_thread_libre_.notify_one();
+    }
   }
 }
 

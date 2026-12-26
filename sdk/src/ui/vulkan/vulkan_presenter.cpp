@@ -2829,7 +2829,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   {
     uint32_t guest_output_mailbox_index;
     std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
-        guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config));
+        guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config,
+        !paint_same_guest_output_));
     if (guest_output_mailbox_index != UINT32_MAX) {
       assert_true(guest_output_images_[guest_output_mailbox_index].ever_successfully_refreshed);
       guest_output_image = guest_output_images_[guest_output_mailbox_index].image;
@@ -2922,9 +2923,12 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
        * the frame in the middle draws it and paints it in place of the guest output; any other paint of
        * a new guest frame keeps that frame as the next one's history.
        */
-      if (IsFrameGenAvailable() &&
-          FrameGenEnsureSize(draw_command_buffer, guest_output_image->extent().width,
-                             guest_output_image->extent().height)) {
+      if (frame_gen_paused_.load(std::memory_order_relaxed)) {
+        // The kept frame is no longer the previous one of the next.
+        frame_gen_.history_sequence = 0;
+      } else if (IsFrameGenAvailable() &&
+                 FrameGenEnsureSize(draw_command_buffer, guest_output_image->extent().width,
+                                    guest_output_image->extent().height)) {
         const VkDescriptorSet guest_output_set =
             paint_context_.guest_output_descriptor_sets
                 [PaintContext::kGuestOutputDescriptorSetGuestOutput0Sampled +
@@ -2947,7 +2951,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
           intermediate_painted_ = true;
         } else if (paint_intermediate_ &&
                    FrameGenRecordIntermediate(draw_command_buffer, guest_output_set,
-                                              guest_output_image->image(), guest_output_motion,
+                                              guest_output_image->image(),
+                                              guest_output_image->view(), guest_output_motion,
                                               sequence)) {
           paint_frame_in_the_middle();
           intermediate_painted_ = true;

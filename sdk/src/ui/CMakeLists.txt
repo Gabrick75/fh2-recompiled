@@ -170,6 +170,11 @@ if(REXGLUE_USE_VULKAN)
         GPUOpen::VulkanMemoryAllocator
         spirv-tools-headers
     )
+    # ZeroFG 1.3.0, an engine for present_frame_gen (present_frame_gen_engine), with its compiled shaders.
+    set(ZEROFG_VULKAN_HEADERS_DIR "${REXGLUE_ROOT}/thirdparty/vulkan-headers/include" CACHE PATH "" FORCE)
+    set(ZEROFG_PREBUILT_SHADERS "ON" CACHE STRING "" FORCE)
+    add_subdirectory("${REXGLUE_ROOT}/thirdparty/zerofg" "${CMAKE_CURRENT_BINARY_DIR}/zerofg")
+    target_link_libraries(rexui PRIVATE zerofg::zerofg)
 endif()
 
 # Platform-specific dependencies

@@ -380,8 +380,13 @@
     <string name="present_thread">Apresentar numa thread própria (instável)</string>
     <string name="present_thread_desc">Instável: pode deixar o movimento menos suave e não ganhou FPS nos testes. A imagem é enviada para a tela por uma thread separada, e o jogo começa o próximo quadro sem esperar por ela. Deixe desligado, a não ser para testar.</string>
     <string name="frame_gen">Geração de quadros</string>
-    <string name="frame_gen_description">Desenha um quadro entre cada dois que o jogo faz, e os 30 FPS chegam à tela como 60. Melhor com o limite de FPS em 30: a tela passa para pelo menos o dobro do limite. Gasta GPU e mostra cada quadro real cerca de meio quadro depois.</string>
+    <string name="frame_gen_description">Desenha um quadro entre cada dois que o jogo faz, e os 30 FPS chegam à tela como 60. Melhor com o limite de FPS em 30: a tela passa para pelo menos o dobro do limite. Gasta GPU e mostra cada quadro real cerca de meio quadro depois. Abaixo de 20 FPS ela pausa sozinha.</string>
     <string name="frame_gen_beta">Beta: ainda em testes. Luzes dos carros no drift e bordas em movimento rápido podem mostrar borrões ou fantasmas.</string>
+    <string name="frame_gen_engine">Motor da geração de quadros</string>
+    <string name="frame_gen_engine_description">O ZeroFG compara as duas imagens e precisa de Vulkan 1.3: sem ele, o jogo usa o FH2. O FH2 segue a profundidade e o movimento do próprio jogo, mas tem bugs conhecidos.</string>
+    <string name="frame_gen_fh2_question">Usar o FH2 mesmo assim?</string>
+    <string name="frame_gen_fh2_warning">O FH2 tem bugs conhecidos: em alta velocidade as ruas podem aparecer com defeito, e as luzes dos carros podem deixar fantasmas no drift. O recomendado é o ZeroFG. Tem certeza?</string>
+    <string name="frame_gen_fh2_use">Usar FH2</string>
     <string name="old_stretch">Esticamento antigo da tela</string>
     <string name="old_stretch_description">A imagem esticada na tela inteira como antes da 0.4.5: distorcida, mas o mapa e o velocímetro sempre aparecem, inclusive em telas mais estreitas que 16:9 (dobráveis, tablets). Enquanto ligado, desativa a opção acima.</string>
     <string name="hack_money" formatted="false">Dinheiro infinito</string>

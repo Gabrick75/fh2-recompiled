@@ -22,6 +22,8 @@
 #include <rex/string.h>
 #include <rex/ui/vulkan/device.h>
 
+REXCVAR_DECLARE(bool, present_frame_gen);  // defined in presenter.cpp
+
 REXCVAR_DEFINE_BOOL(vulkan_native_shader_features, false, "UI/Vulkan",
                     "Habilitar capacidades disponibles para los shaders nativos experimentales")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -330,6 +332,10 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
   VkPhysicalDeviceFloatControlsProperties properties_1_2_KHR_shader_float_controls = {
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES};
+  VkPhysicalDeviceSubgroupProperties properties_1_1_subgroup = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+  VkPhysicalDeviceSubgroupSizeControlProperties properties_1_3_subgroup_size_control = {
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_SIZE_CONTROL_PROPERTIES};
   VulkanFeatures<VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT,
                  VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT>
       features_EXT_fragment_shader_interlock;
@@ -366,6 +372,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     }
     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 3, 0)) {
       features_1_3.Link(supported_features_2, device_create_info);
+      properties_1_1_subgroup.pNext = properties_2.pNext;
+      properties_1_3_subgroup_size_control.pNext = &properties_1_1_subgroup;
+      properties_2.pNext = &properties_1_3_subgroup_size_control;
     } else {
       if (ext_1_3_KHR_dynamic_rendering) {
         features_1_3_KHR_dynamic_rendering.Link(supported_features_2, device_create_info);
@@ -726,6 +735,15 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     if (with_gpu_emulation) {
       XE_UI_VULKAN_FEATURE_2(features_1_3, shaderDemoteToHelperInvocation);
       XE_UI_VULKAN_FEATURE_2(features_1_3, dynamicRendering);
+    }
+    if (REXCVAR_GET(present_frame_gen)) {
+      XE_UI_VULKAN_FEATURE_2(features_1_3, synchronization2);
+      XE_UI_VULKAN_FEATURE_2(features_1_2, shaderFloat16);
+      XE_UI_VULKAN_FEATURE(shaderStorageImageExtendedFormats)
+      device->properties_.subgroup = properties_1_1_subgroup;
+      device->properties_.subgroup.pNext = nullptr;
+      device->properties_.subgroupSizeControl = properties_1_3_subgroup_size_control;
+      device->properties_.subgroupSizeControl.pNext = nullptr;
     }
   } else {
     if (ext_1_3_KHR_dynamic_rendering) {
