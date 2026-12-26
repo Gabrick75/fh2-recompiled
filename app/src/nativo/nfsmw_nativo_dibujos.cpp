@@ -4833,7 +4833,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // the game draws and resolves 720 rows, and nothing reads the rest. Only for targets taller than 720 (the height
     // comes from the pitch, so only those have rows nobody uses).
     const uint32_t fh2_hasta = uint32_t(std::max(0, tijera.offset.y + int32_t(tijera.extent.height)));
-    const bool fh2_cuenta_alto = pase_escala_ == pase_escala_render_ && !(pitch > 720 && fh2_hasta >= pitch);
+    const bool fh2_cuenta_alto = pase_escala_ == pase_escala_render_ && !(pitch > 720 && float(fh2_hasta) >= float(pitch) * std::max(1.0f, pase_escala_render_));
 #else
     const bool fh2_cuenta_alto = true;
 #endif
