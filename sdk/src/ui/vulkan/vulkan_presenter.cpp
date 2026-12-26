@@ -2947,7 +2947,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
           intermediate_painted_ = true;
         } else if (paint_intermediate_ &&
                    FrameGenRecordIntermediate(draw_command_buffer, guest_output_set,
-                                              guest_output_image->image(), guest_output_motion,
+                                              guest_output_image->image(),
+                                              guest_output_image->view(), guest_output_motion,
                                               sequence)) {
           paint_frame_in_the_middle();
           intermediate_painted_ = true;

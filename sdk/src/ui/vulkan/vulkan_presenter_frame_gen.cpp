@@ -40,7 +40,25 @@
 #include <rex/ui/vulkan/ui_samplers.h>
 #include <rex/ui/vulkan/util.h>
 
+#include <zerofg/zerofg.h>
+
 REXCVAR_DECLARE(bool, present_frame_gen);  // defined in presenter.cpp
+
+/*
+ * zerofg: ZeroFG 1.3.0 (sdk/thirdparty/zerofg), a dense optical flow over the two images, with nothing of the
+ * game's. It needs Vulkan 1.3; without it, or if it fails, fh2 takes over. The idea of using it here and part of
+ * the way it is called are from Jurena's AYN Thor fork (github.com/Jurena/fh2-recompiled).
+ */
+REXCVAR_DEFINE_STRING(present_frame_gen_engine, "fh2", "UI/Presenter",
+                      "present_frame_gen: what makes the frame in the middle. fh2: this project's own (the game's "
+                      "depth and matrices, or a block search); zerofg: ZeroFG 1.3 (optical flow, Vulkan 1.3)")
+    .allowed({"fh2", "zerofg"})
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_INT32(present_frame_gen_alternate_s, 0, "UI/Presenter",
+                     "Measurement: switch between both engines of present_frame_gen every this many seconds and log "
+                     "the frames in the middle per second and their GPU time. 0 = off")
+    .range(0, 60)
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 /*
  * Debugging: the captures (fh2_captura_cada_s, the native renderer's) save the last frame in the middle
@@ -573,6 +591,7 @@ void VulkanPresenter::FrameGenShutdown() {
   const VkDevice device = vulkan_device_->device();
   FrameGen& fg = frame_gen_;
   FrameGenDestroyTargets();
+  fg.zerofg.reset();
   util::DestroyAndNullHandle(dfn.vkDestroyQueryPool, device, fg.timestamps);
   for (bool& written : fg.timestamp_written) {
     written = false;
@@ -884,17 +903,155 @@ void VulkanPresenter::FrameGenRecordLuma(VkCommandBuffer command_buffer,
   }
 }
 
+void VulkanPresenter::FrameGenWindow(bool zerofg) {
+  FrameGen& fg = frame_gen_;
+  const auto now = std::chrono::steady_clock::now();
+  if (zerofg != fg.window_zerofg || !fg.window_frames) {
+    const double seconds = std::chrono::duration<double>(now - fg.window_start).count();
+    if (fg.window_frames && seconds > 0.0) {
+      std::sort(fg.window_gpu_ms.begin(), fg.window_gpu_ms.end());
+      const size_t count = fg.window_gpu_ms.size();
+      const auto at = [&](size_t quarter) { return count ? fg.window_gpu_ms[count * quarter / 4] : 0.0f; };
+      REXLOG_INFO("[presentador] frame gen A/B {}: {:.1f} intermedios/s, GPU {:.3f} ms por intermedio (p25 {:.3f}, "
+                  "p75 {:.3f}, {} medidos), {}x{}",
+                  fg.window_zerofg ? "zerofg" : "fh2", fg.window_frames / seconds, at(2), at(1), at(3), count,
+                  fg.width, fg.height);
+    }
+    fg.window_zerofg = zerofg;
+    fg.window_start = now;
+    fg.window_frames = 0;
+    fg.window_gpu_ms.clear();
+  }
+  ++fg.window_frames;
+}
+
+bool VulkanPresenter::FrameGenZeroFgInitialize() {
+  FrameGen& fg = frame_gen_;
+  const VulkanDevice::Properties& properties = vulkan_device_->properties();
+  zerofg::CreateInfo info;
+  info.vulkan.instance = vulkan_device_->vulkan_instance()->instance();
+  info.vulkan.physical_device = vulkan_device_->physical_device();
+  info.vulkan.device = vulkan_device_->device();
+  info.vulkan.get_instance_proc_addr = vulkan_device_->vulkan_instance()->functions().vkGetInstanceProcAddr;
+  info.frame_context_count = FrameGen::kZeroFgContexts;
+  zerofg::Capabilities& capabilities = info.capabilities;
+  capabilities.effective_api_version = properties.apiVersion;
+  capabilities.synchronization2_enabled = properties.synchronization2;
+  capabilities.shader_storage_image_extended_formats_enabled = properties.shaderStorageImageExtendedFormats;
+  capabilities.shader_float16_enabled = properties.shaderFloat16;
+  capabilities.subgroup_size = properties.subgroup.subgroupSize;
+  capabilities.subgroup_supported_stages = properties.subgroup.supportedStages;
+  capabilities.subgroup_supported_operations = properties.subgroup.supportedOperations;
+  capabilities.subgroup_min_size = properties.subgroupSizeControl.minSubgroupSize;
+  capabilities.subgroup_max_size = properties.subgroupSizeControl.maxSubgroupSize;
+  zerofg::Status status = zerofg::Status::kUnsupported;
+  // The device's fast paths; if they do not work here, the portable form.
+  for (const zerofg::Backend backend : {zerofg::Backend::kAuto, zerofg::Backend::kCompat}) {
+    info.backend = backend;
+    std::shared_ptr<zerofg::Interpolator> interpolator = zerofg::Interpolator::Create(info, &status);
+    if (interpolator) {
+      status = interpolator->Resize(fg.width, fg.height, kGuestOutputFormat, kGuestOutputFormat);
+      if (status == zerofg::Status::kSuccess) {
+        fg.zerofg = std::move(interpolator);
+        fg.zerofg_width = fg.width;
+        fg.zerofg_height = fg.height;
+        REXLOG_INFO("[presentador] frame gen: ZeroFG listo a {}x{} ({}; float16 {}, subgrupo {} [{}, {}])", fg.width,
+                    fg.height, backend == zerofg::Backend::kAuto ? "auto" : "compat", properties.shaderFloat16,
+                    properties.subgroup.subgroupSize, properties.subgroupSizeControl.minSubgroupSize,
+                    properties.subgroupSizeControl.maxSubgroupSize);
+        return true;
+      }
+    }
+  }
+  REXLOG_WARN("[presentador] frame gen: ZeroFG no funciona en este dispositivo (estado {}, Vulkan {}.{}, "
+              "synchronization2 {}, formatos extendidos {}): sigue el motor propio",
+              int(status), VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion),
+              properties.synchronization2, properties.shaderStorageImageExtendedFormats);
+  fg.zerofg_failed = true;
+  return false;
+}
+
+bool VulkanPresenter::FrameGenRecordZeroFg(VkCommandBuffer command_buffer, VkImage guest_output_image,
+                                           VkImageView guest_output_view, uint64_t sequence) {
+  FrameGen& fg = frame_gen_;
+  if (fg.zerofg_failed) {
+    return false;
+  }
+  if (!fg.zerofg || fg.zerofg_width != fg.width || fg.zerofg_height != fg.height) {
+    // With a new size nothing in flight uses the old resources: FrameGenEnsureSize waited for the paints.
+    fg.zerofg.reset();
+    if (!FrameGenZeroFgInitialize()) {
+      return false;
+    }
+  }
+  const VulkanDevice::Functions& dfn = vulkan_device_->functions();
+  // The history was drawn by a pass of the previous paint and the guest output by the game's renderer, for
+  // fragment shaders: here compute shaders read them.
+  VkMemoryBarrier barrier = {};
+  barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER;
+  barrier.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+  barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  dfn.vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+                           0, 1, &barrier, 0, nullptr, 0, nullptr);
+  const auto describe = [&](VkImage image, VkImageView view, VkImageUsageFlags usage, uint64_t image_sequence) {
+    zerofg::Image description;
+    description.image = image;
+    description.view = view;
+    description.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    description.format = kGuestOutputFormat;
+    description.width = fg.width;
+    description.height = fg.height;
+    description.usage = usage;
+    description.creation_facts_known = true;
+    description.sequence = image_sequence;
+    return description;
+  };
+  // As FrameGenEnsureSize and GuestOutputImage::Initialize create them.
+  constexpr VkImageUsageFlags kHistoryUsage =
+      VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+  constexpr VkImageUsageFlags kGuestOutputUsage = kHistoryUsage | VK_IMAGE_USAGE_STORAGE_BIT;
+  const zerofg::Status status = fg.zerofg->Interpolate(
+      command_buffer, fg.zerofg_context, describe(fg.history.image, fg.history.view, kHistoryUsage, fg.history_sequence),
+      describe(guest_output_image, guest_output_view, kGuestOutputUsage, sequence), 0.5f,
+      describe(fg.output->image(), fg.output->view(), kGuestOutputUsage, 0));
+  if (status != zerofg::Status::kSuccess) {
+    REXLOG_WARN("[presentador] frame gen: ZeroFG fallo (estado {}): sigue el motor propio", int(status));
+    fg.zerofg_failed = true;
+    return false;
+  }
+  fg.zerofg_context = (fg.zerofg_context + 1) % FrameGen::kZeroFgContexts;
+  // To be sampled by the effects' fragment shaders (and copied by the dump).
+  barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_TRANSFER_READ_BIT;
+  dfn.vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                           VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &barrier, 0,
+                           nullptr, 0, nullptr);
+  return true;
+}
+
 bool VulkanPresenter::FrameGenRecordIntermediate(VkCommandBuffer command_buffer,
                                                  VkDescriptorSet guest_output_set,
                                                  VkImage guest_output_image,
+                                                 VkImageView guest_output_view,
                                                  const FrameGenMotion& motion, uint64_t sequence) {
   const VulkanDevice::Functions& dfn = vulkan_device_->functions();
   FrameGen& fg = frame_gen_;
-  // The previous frame: the history, and the pyramid made from it.
+  const int32_t alternate_s = REXCVAR_GET(present_frame_gen_alternate_s);
+  bool use_zerofg = REXCVAR_GET(present_frame_gen_engine) == "zerofg";
+  if (alternate_s > 0) {
+    use_zerofg = fg.window_zerofg;
+    if (std::chrono::steady_clock::now() - fg.window_start >= std::chrono::seconds(alternate_s)) {
+      use_zerofg = !use_zerofg;
+    }
+    use_zerofg = use_zerofg && !fg.zerofg_failed;
+    FrameGenWindow(use_zerofg);
+  }
+  use_zerofg = use_zerofg && !fg.zerofg_failed;
+  fg.zerofg_active = use_zerofg;
+  // The previous frame: the history, and the pyramid made from it (which ZeroFG does not use).
   uint32_t previous = UINT32_MAX;
   if (fg.history_sequence && fg.history_sequence < sequence) {
     for (uint32_t pyramid = 0; pyramid < 2; ++pyramid) {
-      if (fg.luma_sequence[pyramid] == fg.history_sequence) {
+      if (use_zerofg || fg.luma_sequence[pyramid] == fg.history_sequence) {
         previous = pyramid;
       }
     }
@@ -905,7 +1062,8 @@ bool VulkanPresenter::FrameGenRecordIntermediate(VkCommandBuffer command_buffer,
     }
     return false;
   }
-  // The GPU time of the frame in the middle kTimestampSlots ago, and this one's first timestamp.
+  // The GPU time of the frame in the middle kTimestampSlots ago, and this one's first timestamp: at the end of the
+  // pipe, not to count the game's work still running before it.
   const uint32_t slot = fg.timestamp_slot;
   if (fg.timestamps != VK_NULL_HANDLE) {
     fg.timestamp_slot = (slot + 1) % FrameGen::kTimestampSlots;
@@ -914,12 +1072,39 @@ bool VulkanPresenter::FrameGenRecordIntermediate(VkCommandBuffer command_buffer,
       if (dfn.vkGetQueryPoolResults(vulkan_device_->device(), fg.timestamps, slot * 2, 2, sizeof(ticks),
                                     ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
           ticks[1] >= ticks[0]) {
-        fg.gpu_ms_sum += double(ticks[1] - ticks[0]) * fg.timestamp_period_ns / 1e6;
+        const double gpu_ms = double(ticks[1] - ticks[0]) * fg.timestamp_period_ns / 1e6;
+        fg.gpu_ms_sum += gpu_ms;
         ++fg.gpu_ms_count;
+        if (alternate_s > 0 && fg.timestamp_zerofg[slot] == fg.window_zerofg) {
+          fg.window_gpu_ms.push_back(float(gpu_ms));
+        }
       }
     }
+    fg.timestamp_zerofg[slot] = use_zerofg;
     dfn.vkCmdResetQueryPool(command_buffer, fg.timestamps, slot * 2, 2);
-    dfn.vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, fg.timestamps, slot * 2);
+    dfn.vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fg.timestamps, slot * 2);
+  }
+  if (use_zerofg && FrameGenRecordZeroFg(command_buffer, guest_output_image, guest_output_view, sequence)) {
+    fg.output_sequence = sequence;
+    FrameGenDump(command_buffer, guest_output_image, motion);
+    if (fg.timestamps != VK_NULL_HANDLE) {
+      dfn.vkCmdWriteTimestamp(command_buffer, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, fg.timestamps, slot * 2 + 1);
+      fg.timestamp_written[slot] = true;
+    }
+    if (++fg.intermediates % 900 == 0) {
+      REXLOG_INFO("[presentador] frame gen: {} fotogramas intermedios, {} sin fotograma anterior; ZeroFG, GPU {:.2f} ms "
+                  "por intermedio ({} medidos)",
+                  fg.intermediates, fg.skipped, fg.gpu_ms_count ? fg.gpu_ms_sum / double(fg.gpu_ms_count) : 0.0,
+                  fg.gpu_ms_count);
+      fg.gpu_ms_sum = 0.0;
+      fg.gpu_ms_count = 0;
+    }
+    return true;
+  }
+  if (use_zerofg) {
+    // It has just failed. This project's engine starts with the next frame, once there is a pyramid of its previous.
+    fg.zerofg_active = false;
+    return false;
   }
 
   const uint32_t current = previous ^ 1;
@@ -1276,8 +1461,9 @@ void VulkanPresenter::FrameGenRecordHistory(VkCommandBuffer command_buffer,
   if (sequence == fg.history_sequence) {
     return;  // already kept (a repaint of the same frame)
   }
-  // Its pyramid, if the frame in the middle did not make it: in the one not holding the history.
-  if (fg.luma_sequence[0] != sequence && fg.luma_sequence[1] != sequence) {
+  // Its pyramid, if the frame in the middle did not make it (ZeroFG has no use for it): in the one not holding the
+  // history.
+  if (!fg.zerofg_active && fg.luma_sequence[0] != sequence && fg.luma_sequence[1] != sequence) {
     const uint32_t pyramid = fg.luma_sequence[0] == fg.history_sequence && fg.history_sequence ? 1 : 0;
     FrameGenRecordLuma(command_buffer, guest_output_set, pyramid);
     fg.luma_sequence[pyramid] = sequence;

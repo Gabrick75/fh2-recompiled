@@ -28,6 +28,10 @@
 #include <rex/ui/vulkan/submission_tracker.h>
 #include <rex/ui/vulkan/ui_samplers.h>
 
+namespace zerofg {
+class Interpolator;
+}
+
 namespace rex {
 namespace ui {
 namespace vulkan {
@@ -760,6 +764,22 @@ class VulkanPresenter final : public Presenter {
     double gpu_ms_sum = 0.0;
     uint64_t gpu_ms_count = 0;
 
+    // present_frame_gen_engine = zerofg (vulkan_presenter_frame_gen.cpp). A context per frame in the middle in
+    // flight.
+    static constexpr uint32_t kZeroFgContexts = 4;
+    std::shared_ptr<zerofg::Interpolator> zerofg;
+    bool zerofg_failed = false;
+    bool zerofg_active = false;  // it made (or is to make) the last frame in the middle
+    uint32_t zerofg_context = 0;
+    uint32_t zerofg_width = 0;
+    uint32_t zerofg_height = 0;
+    // present_frame_gen_alternate_s: the engine of each slot, and the current window's.
+    bool timestamp_zerofg[kTimestampSlots] = {};
+    bool window_zerofg = false;
+    std::chrono::steady_clock::time_point window_start{};
+    uint32_t window_frames = 0;
+    std::vector<float> window_gpu_ms;
+
     // present_frame_gen_volcar_cada_s: the previous frame, the one in the middle and the current one of the
     // same paint, copied to `dump_memory` and written out once that paint has completed.
     VkBuffer dump_buffer = VK_NULL_HANDLE;
@@ -789,8 +809,8 @@ class VulkanPresenter final : public Presenter {
   // The frame between the history and the guest output `sequence`, into frame_gen_.output. False
   // (and nothing recorded) if there is no previous frame to start from.
   bool FrameGenRecordIntermediate(VkCommandBuffer command_buffer, VkDescriptorSet guest_output_set,
-                                  VkImage guest_output_image, const FrameGenMotion& motion,
-                                  uint64_t sequence);
+                                  VkImage guest_output_image, VkImageView guest_output_view,
+                                  const FrameGenMotion& motion, uint64_t sequence);
   // present_frame_gen_volcar_cada_s: records the copies of the three frames when one is due, and writes
   // out the previous one once its paint has completed.
   void FrameGenDump(VkCommandBuffer command_buffer, VkImage guest_output_image,
@@ -808,6 +828,11 @@ class VulkanPresenter final : public Presenter {
   // one in the middle in place of the real one too.
   int32_t FrameGenDebugMode() const;
 
+  // The frame in the middle made by ZeroFG. False: not possible, for FH2's own engine to make it.
+  bool FrameGenZeroFgInitialize();
+  bool FrameGenRecordZeroFg(VkCommandBuffer command_buffer, VkImage guest_output_image,
+                            VkImageView guest_output_view, uint64_t sequence);
+  void FrameGenWindow(bool zerofg);
   FrameGen frame_gen_;
 
   // present_effect_alternate_s: the GPU time of each paint, by effect. Painting thread only.
