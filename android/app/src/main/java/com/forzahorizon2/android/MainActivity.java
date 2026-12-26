@@ -1159,8 +1159,8 @@ public final class MainActivity extends AppCompatActivity {
     private View scalingRow() {
         return ui.choiceRow(GameOptions.SCALING, tr(R.string.scaling_to_the_screen),
                 tr(R.string.how_the_image_is_brought_to),
-                new String[] {tr(R.string.off_masculine), "Bilinear", "FSR 1.0", "CAS"},
-                new String[] {"off", "bilinear", "fsr", "cas"},
+                new String[] {tr(R.string.off_masculine), "Bilinear", "SGSR 1", "FSR 1.0", "CAS"},
+                new String[] {"off", "bilinear", "sgsr", "fsr", "cas"},
                 value -> refreshFsrModeRows());
     }
 

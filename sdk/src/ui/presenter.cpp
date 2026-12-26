@@ -193,8 +193,8 @@ REXCVAR_DEFINE_INT32(present_safe_area_y, 90, "UI/Presenter",
 
 #if defined(REX_HAS_FIDELITYFX_SDK)
 REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter",
-                      "Guest output effect: bilinear, cas, fsr, fsr2, fsr3")
-    .allowed({"bilinear", "cas", "fsr", "fsr2", "fsr3"})
+                      "Guest output effect: bilinear, sgsr (Vulkan), cas, fsr, fsr2, fsr3")
+    .allowed({"bilinear", "sgsr", "cas", "fsr", "fsr2", "fsr3"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 
 REXCVAR_DEFINE_DOUBLE(present_cas_additional_sharpness,
@@ -223,8 +223,9 @@ REXCVAR_DEFINE_STRING(
     .allowed({"auto", "nativeaa", "quality", "balanced", "performance", "ultra_performance"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 #else
-REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter", "Guest output effect: bilinear")
-    .allowed({"bilinear"})
+REXCVAR_DEFINE_STRING(present_effect, "bilinear", "UI/Presenter",
+                      "Guest output effect: bilinear, sgsr (Vulkan)")
+    .allowed({"bilinear", "sgsr"})
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 #endif
 
@@ -243,6 +244,9 @@ GuestOutputPaintConfig::Effect ParsePresentEffect(const std::string& effect_name
   std::string lowered = effect_name;
   std::transform(lowered.begin(), lowered.end(), lowered.begin(),
                  [](unsigned char c) { return char(std::tolower(c)); });
+  if (lowered == "sgsr") {
+    return GuestOutputPaintConfig::Effect::kSgsr;
+  }
 #if defined(REX_HAS_FIDELITYFX_SDK)
   if (lowered == "cas") {
     return GuestOutputPaintConfig::Effect::kCas;
@@ -845,6 +849,7 @@ void Presenter::SetGuestOutputPaintConfigFromUIThread(const GuestOutputPaintConf
       new_config.GetCasAdditionalSharpness()) {
     modified = true;
     if (new_config.GetEffect() == GuestOutputPaintConfig::Effect::kCas ||
+        new_config.GetEffect() == GuestOutputPaintConfig::Effect::kSgsr ||
         new_config.GetEffect() == GuestOutputPaintConfig::Effect::kFsr ||
         new_config.GetEffect() == GuestOutputPaintConfig::Effect::kFsr2 ||
         new_config.GetEffect() == GuestOutputPaintConfig::Effect::kFsr3) {
@@ -1201,6 +1206,14 @@ Presenter::GuestOutputPaintFlow Presenter::GetGuestOutputPaintFlow(
   // render target size.
   uint32_t output_width_clamped = std::min(output_width, max_rt_width);
   uint32_t output_height_clamped = std::min(output_height, max_rt_height);
+
+  // SGSR goes to the output size in one pass. It has nothing to rebuild without enlarging: bilinear, below.
+  if (config.GetEffect() == GuestOutputPaintConfig::Effect::kSgsr &&
+      (properties.frontbuffer_width < output_width || properties.frontbuffer_height < output_height)) {
+    flow.effect_output_sizes[flow.effect_count] = std::make_pair(output_width, output_height);
+    flow.effects[flow.effect_count++] = GuestOutputPaintEffect::kSgsr;
+  }
+
 
 #if defined(REX_HAS_FIDELITYFX_SDK)
   if (config.GetEffect() == GuestOutputPaintConfig::Effect::kCas ||
