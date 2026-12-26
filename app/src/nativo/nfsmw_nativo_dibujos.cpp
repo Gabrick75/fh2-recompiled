@@ -801,6 +801,18 @@ REXCVAR_DEFINE_BOOL(nfsmw_nativo_indices_neon, true, "NFSMW",
                     "Renderizador nativo (26/09, build 187): los indices de 16 bits se copian y se miden (minimo y "
                     "maximo) con NEON, 16 por vuelta. Mismo resultado (se comprueba sola). false = el bucle de siempre")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#if defined(FH2_RECOMP)
+/*
+ * FH2 draws almost everything (88 % of its draws, ~450 indices each) as 16-bit triangle strips with 0xFFFF as the
+ * restart index, which the fast path above did not take: a scalar loop turned them into 32-bit indices, 12 % of the
+ * ring thread. 0xFFFF is also Vulkan's restart index for 16-bit indices, so they can stay as 16 bits: the same
+ * triangles, half the bytes to upload, and a loop the compiler vectorizes (S23: 1.73 -> 0.11 us for 452 indices).
+ */
+REXCVAR_DEFINE_BOOL(fh2_nativo_indices16_reinicio, true, "FH2",
+                    "Native renderer: 16-bit strips with restart index 0xFFFF stay as 16-bit indices. Same image. "
+                    "false = converted to 32 bits, as before")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+#endif
 REXCVAR_DEFINE_BOOL(nfsmw_nativo_subidas_ayuda, true, "NFSMW",
                     "Renderizador nativo (26/09, build 185): cuando el hilo del anillo tiene que esperar las copias "
                     "de vertices, copia el mismo las que el hilo de copias aun no ha empezado y espera la que este en "
@@ -3203,9 +3215,14 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       const CacheIndicesEntreFotogramas::Clave clave_indices{
           uint64_t(base & 0x1FFFFFFF), cuenta, indice_reinicio, desplazamiento,
           uint8_t(bytes_por_indice), uint8_t(uint32_t(orden)), uint8_t(reinicio ? 1 : 0)};
-      // The conversion below writes 16-bit indices only on this path; restart, an added offset or 32-bit guest
-      // indices come out as 32 bits, twice the guest size for 16-bit ones.
-      const bool salida_de_16 = !indices32 && !reinicio && !desplazamiento && !cuadrilateros &&
+      // The conversion below writes 16-bit indices only on this path; a restart index that is not 0xFFFF, an added
+      // offset or 32-bit guest indices come out as 32 bits, twice the guest size for 16-bit ones.
+#if defined(FH2_RECOMP)
+      const bool reinicio_de_16 = reinicio && indice_reinicio == 0xFFFF && indices16_reinicio_;
+#else
+      constexpr bool reinicio_de_16 = false;
+#endif
+      const bool salida_de_16 = !indices32 && (!reinicio || reinicio_de_16) && !desplazamiento && !cuadrilateros &&
                                 (orden == xenos::Endian::k8in16 || orden == xenos::Endian::kNone);
       if (cache_indices_activo_ && !cuadrilateros && cache_indices_.Admite(clave_indices)) {
         const uint64_t bytes_cache = uint64_t(cuenta) * bytes_por_indice;  // guest bytes (watch, fingerprint)
@@ -3250,7 +3267,15 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         uint32_t minimo = 0xFFFF;
         uint32_t maximo = 0;
         // With hand-written NEON and its guard (IndicesDe16, nfsmw_nativo_indices_neon).
-        IndicesDe16(datos, cuenta, salida, orden == xenos::Endian::k8in16, minimo, maximo);
+        const bool girar = orden == xenos::Endian::k8in16;
+#if defined(FH2_RECOMP)
+        if (reinicio_de_16) {
+          (girar ? IndicesDe16ConReinicio<true> : IndicesDe16ConReinicio<false>)(datos, cuenta, salida, minimo, maximo);
+        } else
+#endif
+        {
+          IndicesDe16(datos, cuenta, salida, girar, minimo, maximo);
+        }
         vmin = minimo;
         vmax = maximo;
         indices_de_16 = true;
@@ -13211,6 +13236,31 @@ class DibujosVulkanImpl final : public DibujosVulkan {
 #endif
   }
 
+#if defined(FH2_RECOMP)
+  // 16-bit strips whose restart index is 0xFFFF (fh2_nativo_indices16_reinicio). The restarts stay as they are and count
+  // for neither the minimum nor the maximum; with nothing but restarts minimo > maximo. The maximum is kept plus one,
+  // where a restart wraps to 0: written this way clang vectorizes the loop on AArch64 and on x86.
+  template <bool girar>
+  static void IndicesDe16ConReinicio(const uint8_t* datos, uint32_t cuenta, uint16_t* __restrict salida,
+                                     uint32_t& minimo, uint32_t& maximo) {
+    uint16_t mn = 0xFFFF;
+    uint16_t mx = 0;
+    for (size_t i = 0; i < cuenta; ++i) {
+      uint16_t v;
+      std::memcpy(&v, datos + i * 2, 2);
+      if constexpr (girar) {
+        v = uint16_t(v << 8 | v >> 8);  // std::byteswap stops the vectorizer
+      }
+      salida[i] = v;
+      mn = v < mn ? v : mn;
+      const uint16_t mas_uno = uint16_t(v + 1);
+      mx = mas_uno > mx ? mas_uno : mx;
+    }
+    minimo = mn;
+    maximo = mx ? mx - 1u : 0u;
+  }
+#endif
+
   // The 16-bit indices of a draw (see nfsmw_nativo_indices_neon). Ring only.
   void IndicesDe16(const uint8_t* datos, uint32_t cuenta, uint16_t* salida, bool girar, uint32_t& minimo,
                    uint32_t& maximo) {
@@ -15718,6 +15768,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   std::vector<uint8_t> temporal_bc_;  // reused CPU decode output; only allocated on unsupported BC GPUs
   std::vector<uint32_t, SinInicializar<uint32_t>> indices_;
   std::vector<uint32_t, SinInicializar<uint32_t>> convertidos_;
+#if defined(FH2_RECOMP)
+  bool indices16_reinicio_ = REXCVAR_GET(fh2_nativo_indices16_reinicio);
+#endif
   std::vector<uint16_t, SinInicializar<uint16_t>> indices16_;  // camino rapido: 16 bits sin convertir
   // Rectangle lists (NFS Carbon): each binding's vertices with the fourth corner of every rectangle added.
   std::array<std::vector<uint8_t>, 16> rectangulos_vertices_;
