@@ -64,12 +64,15 @@ O que este projeto acrescenta ao SDK:
 - Um launcher Android: renderizador emulado ou nativo, resolução de renderização em porcentagem, MSAA/FXAA,
   filtro anisotrópico, qualidade das sombras (nativo), detalhe do mundo (grama, objetos, reflexos, distância das
   sombras e multidão de 0,25x a 4x do Xbox 360, todos menos objetos também desligáveis; a grama, e desligar
-  sombras e multidão, no renderizador nativo), limite de FPS (de 24 a livre), geração de quadros (um quadro
-  entre cada dois do jogo, de 30 para 60 na tela), modo de apresentação,
+  sombras e multidão, no renderizador nativo), tráfego (de nenhum a 16x), escala para a tela (bilinear, SGSR 1,
+  FSR 1.0 ou CAS), limite de FPS (de 24 a livre), geração de quadros (ZeroFG: um quadro entre cada dois do jogo,
+  de 30 para 60 na tela), modo de apresentação,
   fixação de threads, idioma do jogo e do app, um painel com FPS e uso de GPU, CPU e RAM, importar/exportar
   saves e cópias de segurança.
 - Teclado e mouse como controle, reconhecidos sozinhos como um controle: o jogo os lê como um controle de Xbox
   360, com um layout de corrida, o mouse virando a câmera e toda tecla rebindável dentro do jogo.
+- Mods, todos desligados por padrão e sem nunca alterar os arquivos do jogo: carros novos (instala o Forza Horizon
+  2 XE da comunidade, com mais de 100 carros, pela página dele), Xbox One Lighting e créditos infinitos.
 - O jogo rodando direto da imagem do disco (.iso), sem precisar extrair.
 - Drivers Vulkan personalizados (Turnip, pacotes da Qualcomm) carregados pelo libadrenotools, com um teste de
   Vulkan antes do uso.
