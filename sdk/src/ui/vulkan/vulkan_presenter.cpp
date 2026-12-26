@@ -2829,7 +2829,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
   {
     uint32_t guest_output_mailbox_index;
     std::unique_lock<std::mutex> guest_output_consumer_lock(ConsumeGuestOutput(
-        guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config));
+        guest_output_mailbox_index, &guest_output_properties, &guest_output_paint_config,
+        !paint_same_guest_output_));
     if (guest_output_mailbox_index != UINT32_MAX) {
       assert_true(guest_output_images_[guest_output_mailbox_index].ever_successfully_refreshed);
       guest_output_image = guest_output_images_[guest_output_mailbox_index].image;
