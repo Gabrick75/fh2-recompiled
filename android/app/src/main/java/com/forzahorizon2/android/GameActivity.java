@@ -11,6 +11,9 @@ import android.hardware.SensorEvent;
 import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.hardware.input.InputManager;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -74,6 +77,16 @@ public final class GameActivity extends SDLActivity
     private static native void nativeSetHdrHeadroom(float ratio);
     /** The screen's width / height when the picture is stretched to it, 0 when it is not (app/src/fh2_tela.cpp). */
     private static native void nativeSetScreenAspect(float aspect);
+    /** Whether Bluetooth headphones play the sound: the game then uses the low latency output (android_audio.cpp). */
+    private static native void nativeSetBluetoothAudio(boolean connected);
+
+    private final AudioDeviceCallback audioDevices = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesAdded(AudioDeviceInfo[] devices) { updateBluetoothAudio(); }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) { updateBluetoothAudio(); }
+    };
 
     // Relative HDR's listener of the display's HDR/SDR ratio while the game is in front (null otherwise).
     private Display hdrDisplay;
@@ -127,6 +140,8 @@ public final class GameActivity extends SDLActivity
         backUpSaves();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         super.onCreate(state);
+        updateBluetoothAudio();
+        getSystemService(AudioManager.class).registerAudioDeviceCallback(audioDevices, clock);
         useWholeScreen();
         hideSystemBars();
 
@@ -1126,7 +1141,17 @@ public final class GameActivity extends SDLActivity
     @Override
     protected void onDestroy() {
         clock.removeCallbacksAndMessages(null);
+        getSystemService(AudioManager.class).unregisterAudioDeviceCallback(audioDevices);
         super.onDestroy();
+    }
+
+    private void updateBluetoothAudio() {
+        boolean connected = false;
+        for (AudioDeviceInfo device : getSystemService(AudioManager.class).getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+            int type = device.getType();
+            connected |= type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || type == 26 || type == 27;  // LE Audio, API 31
+        }
+        nativeSetBluetoothAudio(connected);
     }
 
     private int dp(int value) {

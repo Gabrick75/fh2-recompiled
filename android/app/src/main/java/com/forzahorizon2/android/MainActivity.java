@@ -235,7 +235,7 @@ public final class MainActivity extends AppCompatActivity {
     private boolean gameReady;
     private LinearLayout rendererOptions;
     private TextView rendererNote;
-    private Boolean shadersFound;  // what the native renderer's requirement row shows; null before it is built
+    private Integer shadersFound;  // ShaderLibrary state: what the native renderer's requirement row shows; null before it is built
     private LinearLayout brand;
     private View homeView;
     private MaterialButton homePlay;
@@ -907,12 +907,14 @@ public final class MainActivity extends AppCompatActivity {
         shadersFound = null;
         fsrModeRefreshers.clear();
         if (nativeRenderer) {
-            boolean library = shaderLibrary(this).isFile();
+            int library = ShaderLibrary.quickState(shaderLibrary(this));
             shadersFound = library;
             rendererOptions.addView(ui.header(tr(R.string.requirement)));
             rendererOptions.addView(ui.group(ui.statusRow(tr(R.string.shader_library),
                     tr(R.string.fh2_shaders_nfsp_next_to_the, GAME_FOLDER_NAME),
-                    library, library ? tr(R.string.found) : tr(R.string.missing_2))));
+                    library == ShaderLibrary.FOUND, tr(library == ShaderLibrary.FOUND ? R.string.found
+                            : library == ShaderLibrary.OLD ? R.string.library_old
+                            : library == ShaderLibrary.DAMAGED ? R.string.library_damaged : R.string.missing_2))));
 
             rendererOptions.addView(ui.header(tr(R.string.native_image)));
             SegmentedControl aa = antiAliasingControl(null);
@@ -2073,26 +2075,53 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         withStorageAccess(this::showCarModOffer);
     }
 
-    // The look of the name dialog (editPlayerName). The system's own puts the three buttons against each other.
     private void showCarModOffer() {
+        showChoices(tr(R.string.car_mod_install), tr(R.string.car_mod_offer),
+                new String[] {tr(R.string.car_pack_folder), tr(R.string.car_mod_have_file), tr(R.string.car_mod_download)},
+                this::selectCarPack,
+                () -> {
+                    if (hasRoomForCarMod(false)) {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_CAR_MOD_FILE);
+                    }
+                },
+                () -> {
+                    if (hasRoomForCarMod(true)) {
+                        startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
+                    }
+                });
+    }
+
+    /**
+     * A question with the look of the name dialog (editPlayerName); the last button is the highlighted one. The
+     * system's own dialog puts three buttons against each other.
+     */
+    private void showChoices(String title, String message, String[] labels, Runnable... actions) {
         LinearLayout box = ui.column();
         box.setBackground(new NeonShapes.FadedBorderCard(0xF2141418, dp(16), getResources().getDisplayMetrics().density));
         box.setPadding(dp(52), dp(22), dp(52), dp(18));  // clear of its slanted sides
-        box.addView(ui.text(tr(R.string.car_mod_install), 20, Menu.PRIMARY, true));
-        TextView offer = ui.text(tr(R.string.car_mod_offer), 13.5f, 0xFFB4B4BC, false);
-        offer.setLineSpacing(0, 1.12f);
-        offer.setPadding(0, dp(8), 0, dp(16));
-        box.addView(offer);
+        box.addView(ui.text(title, 20, Menu.PRIMARY, true));
+        TextView body = ui.text(message, 13.5f, 0xFFB4B4BC, false);
+        body.setLineSpacing(0, 1.12f);
+        body.setPadding(0, dp(8), 0, dp(16));
+        box.addView(body);
 
-        MaterialButton folder = dialogButton(tr(R.string.car_pack_folder), false, 13, 42, 88);
-        MaterialButton file = dialogButton(tr(R.string.car_mod_have_file), false, 13, 42, 88);
-        MaterialButton download = dialogButton(tr(R.string.car_mod_download), true, 13, 42, 88);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setView(scroll).create();
         LinearLayout buttons = new LinearLayout(this);
         buttons.setGravity(Gravity.END);
-        for (MaterialButton button : new MaterialButton[] {folder, file, download}) {
+        for (int i = 0; i < labels.length; i++) {
+            MaterialButton button = dialogButton(labels[i], i == labels.length - 1, 13, 42, 88);
+            Runnable action = actions[i];
+            button.setOnClickListener(v -> {
+                dialog.dismiss();
+                action.run();
+            });
             LinearLayout.LayoutParams params =
                     new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(42));
-            if (button != folder) params.setMarginStart(dp(12));
+            if (i > 0) params.setMarginStart(dp(12));
             buttons.addView(button, params);
         }
         int width = Math.min(dp(600), getResources().getDisplayMetrics().widthPixels - dp(32));
@@ -2100,35 +2129,15 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         if (buttons.getMeasuredWidth() > width - box.getPaddingLeft() - box.getPaddingRight()) {
             // Large system text or a small screen: one under the other.
             buttons.setOrientation(LinearLayout.VERTICAL);
-            for (MaterialButton button : new MaterialButton[] {file, download}) {
-                LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) button.getLayoutParams();
+            for (int i = 1; i < buttons.getChildCount(); i++) {
+                LinearLayout.LayoutParams params =
+                        (LinearLayout.LayoutParams) buttons.getChildAt(i).getLayoutParams();
                 params.setMarginStart(0);
                 params.topMargin = dp(10);
             }
         }
         box.addView(buttons);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.addView(box);
-        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setView(scroll).create();
-        folder.setOnClickListener(v -> {
-            dialog.dismiss();
-            selectCarPack();
-        });
-        file.setOnClickListener(v -> {
-            dialog.dismiss();
-            if (hasRoomForCarMod(false)) {
-                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQUEST_CAR_MOD_FILE);
-            }
-        });
-        download.setOnClickListener(v -> {
-            dialog.dismiss();
-            if (hasRoomForCarMod(true)) {
-                startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
-            }
-        });
         if (dialog.getWindow() != null) {
             dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         }
@@ -2293,6 +2302,45 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 && !probe.optBoolean("vertexPipelineStoresAndAtomics", true);
     }
 
+    /** Whether the chosen driver, or the phone's, lacks what the native renderer draws with (android_diagnostico.cpp). */
+    private static boolean nativeRendererUnsupported(android.content.Context context) {
+        JSONObject probe = null;
+        String driver = GameOptions.get(context, GameOptions.DRIVER);
+        if (!driver.isEmpty()) probe = GpuDrivers.lastProbe(context, driver);
+        if (probe == null) probe = Diagnostics.gpu();
+        JSONArray missing = probe == null || probe.optBoolean("driverLoadFailed") ? null : probe.optJSONArray("missing");
+        return missing != null && missing.length() > 0;
+    }
+
+    // The game would run with sound and a black screen: says why before opening it.
+    private void showNativeWarning(boolean gpuUnsupported, boolean emulatedWorks, int library) {
+        String title = tr(R.string.black_screen_title);
+        Runnable play = () -> startActivity(new Intent(this, GameActivity.class));
+        Runnable back = () -> { };
+        if (gpuUnsupported && emulatedWorks) {
+            showChoices(title, tr(R.string.black_screen_gpu_use_emulated),
+                    new String[] {tr(R.string.play_anyway), tr(R.string.back), tr(R.string.use_emulated)}, play, back,
+                    () -> {
+                        GameOptions.set(this, GameOptions.RENDERER, "emulated");
+                        rebuildPage(GRAPHICS);
+                        rebuildPage(PERFORMANCE);
+                        play.run();
+                    });
+        } else if (gpuUnsupported) {
+            showChoices(title, tr(R.string.black_screen_gpu),
+                    new String[] {tr(R.string.play_anyway), tr(R.string.back)}, play, back);
+        } else {
+            File file = shaderLibrary(this);
+            String message = library == ShaderLibrary.MISSING
+                    ? tr(R.string.black_screen_library_missing, file.getParent())
+                    : tr(library == ShaderLibrary.OLD ? R.string.black_screen_library_old
+                            : R.string.black_screen_library_damaged, file.getPath());
+            showChoices(title, message,
+                    new String[] {tr(R.string.play_anyway), tr(R.string.back), tr(R.string.how_to_make_it)}, play, back,
+                    () -> openLink(PROJECT_URL + "/blob/main/" + tr(R.string.shader_tutorial_file)));
+        }
+    }
+
     private static String emulatedUnsupportedMessage() {
         return tr(R.string.this_phone_s_gpu_lacks_a);
     }
@@ -2306,7 +2354,11 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         worker.execute(() -> {
             // The edition check reads default.xex from the folder; an ISO is mounted as it is (not checked).
             GameEdition edition = GameIso.chosen(this) != null ? null : GameEdition.of(this, gameRoot());
-            boolean emulatedBlocked = !GameOptions.nativeRenderer(this) && emulatedRendererUnsupported(this);
+            boolean nativeRenderer = GameOptions.nativeRenderer(this);
+            boolean emulatedUnsupported = emulatedRendererUnsupported(this);
+            boolean emulatedBlocked = !nativeRenderer && emulatedUnsupported;
+            boolean nativeBlocked = nativeRenderer && nativeRendererUnsupported(this);
+            int library = nativeRenderer ? ShaderLibrary.state(shaderLibrary(this)) : ShaderLibrary.FOUND;
             mainHandler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 launchGame.setEnabled(true);
@@ -2335,6 +2387,10 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                             .setNeutralButton(tr(R.string.play_anyway),
                                     (dialog, which) -> startActivity(new Intent(this, GameActivity.class)))
                             .show();
+                    return;
+                }
+                if (nativeBlocked || library != ShaderLibrary.FOUND) {
+                    showNativeWarning(nativeBlocked, !emulatedUnsupported, library);
                     return;
                 }
                 startActivity(new Intent(this, GameActivity.class));
@@ -2424,7 +2480,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         Menu.setRowEnabled(selectFolder, true);
         launchGame.setEnabled(true);
         // The native renderer's requirement row follows the shader library copied in (or removed) meanwhile.
-        if (shadersFound != null && shadersFound != shaderLibrary(this).isFile()) rebuildPage(GRAPHICS);
+        if (shadersFound != null && shadersFound != ShaderLibrary.quickState(shaderLibrary(this))) rebuildPage(GRAPHICS);
         File iso = GameIso.chosen(this);
         selectIso.setVisibility(View.VISIBLE);
         stopIso.setVisibility(iso != null ? View.VISIBLE : View.GONE);
@@ -2593,7 +2649,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 }
                 GameOptions.set(this, GameOptions.GAME_ISO, iso.getAbsolutePath());
                 showGameFolder(tr(R.string.iso_chosen));
-                if (shadersFound != null && shadersFound != shaderLibrary(this).isFile()) rebuildPage(GRAPHICS);
+                if (shadersFound != null && shadersFound != ShaderLibrary.quickState(shaderLibrary(this))) rebuildPage(GRAPHICS);
             });
         });
     }

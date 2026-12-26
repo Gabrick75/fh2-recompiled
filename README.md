@@ -66,10 +66,12 @@ What this project adds on top of the SDK:
 - An Android launcher: emulated or native renderer, render resolution in percent, MSAA/FXAA, anisotropic
   filtering, shadow quality (native), world detail (grass, objects, reflections, shadow distance and crowd from
   0.25x to 4x of the Xbox 360's, all but objects also off; grass, and shadows and crowd off, with the native
-  renderer), FPS limit (24 to unlimited), frame generation (a frame between every two the game makes, 30 to 60
-  on the screen), present mode, thread pinning, game and app language, an overlay with frame rate, GPU, CPU and RAM use, save import/export and backups.
+  renderer), traffic (none to 16x), scaling to the screen (bilinear, SGSR 1, FSR 1.0 or CAS), FPS limit (24 to
+  unlimited), frame generation (ZeroFG: a frame between every two the game makes, 30 to 60 on the screen), present mode, thread pinning, game and app language, an overlay with frame rate, GPU, CPU and RAM use, save import/export and backups.
 - A keyboard and a mouse as a controller, found on their own like a gamepad: the game reads them as an Xbox 360
   pad, with a racing layout, the mouse turning the camera and every key rebindable in game.
+- Mods, all off by default and never written over the game's files: new cars (installs the community's Forza
+  Horizon 2 XE, more than 100 cars, from its own page), Xbox One Lighting and endless credits.
 - The game played straight from its disc image (.iso): no extraction needed.
 - Custom Vulkan drivers (Turnip, Qualcomm packages) loaded through libadrenotools, with a Vulkan test before use.
 - An achievements page that lists the game's achievements, unlocked ones in color with their date, and a small

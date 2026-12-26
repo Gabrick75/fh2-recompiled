@@ -415,4 +415,15 @@
     <string name="car_mod_failed" formatted="false">"Não foi possível instalar o mod: "</string>
     <string name="car_mod_download_failed" formatted="false">O download falhou. Tente de novo.</string>
     <string name="car_mod_wrong_file" formatted="false">Este não é o arquivo esperado (Forza Horizon XE mod v1.2 BETA.7z, 910 MB). Tente de novo pela página do mod.</string>
+    <string name="library_old">Desatualizada</string>
+    <string name="library_damaged">Danificada</string>
+    <string name="black_screen_title">O jogo abriria com a tela preta</string>
+    <string name="black_screen_library_missing">O renderizador nativo precisa da biblioteca de shaders, e não há um fh2_shaders.nfsp em:\n%1$s\n\nSem ela o jogo roda e toca o som, mas não desenha nada. Copie o arquivo para lá, com esse nome exato.</string>
+    <string name="black_screen_library_old">Esta biblioteca de shaders é de uma versão antiga e não tem shaders de que o jogo precisa:\n%1$s\n\nTroque por uma feita com a versão atual do projeto.</string>
+    <string name="black_screen_library_damaged">Esta biblioteca de shaders está incompleta ou danificada:\n%1$s\n\nCopie-a de novo para este aparelho.</string>
+    <string name="black_screen_gpu">A GPU deste aparelho, ou o driver dela, não tem recursos que o renderizador nativo exige. O renderizador emulado também não funciona nele.</string>
+    <string name="black_screen_gpu_use_emulated">A GPU deste aparelho, ou o driver dela, não tem recursos que o renderizador nativo exige. Use o renderizador emulado, que é mais lento.</string>
+    <string name="use_emulated">Usar o emulado</string>
+    <string name="how_to_make_it">Como criar</string>
+    <string name="shader_tutorial_file">TUTORIAL_SHADERS_PT-BR.md</string>
 </resources>
