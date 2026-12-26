@@ -301,6 +301,15 @@ final class GameOptions {
         context.getSharedPreferences("fh2_controls", Context.MODE_PRIVATE).edit().putFloat("arrow_lock", value).apply();
     }
 
+    /** How visible the touch controls are, 0.15 to 1: the same value as the in-game settings (TouchControlsView). */
+    static float controlsOpacity(Context context) {
+        return context.getSharedPreferences("fh2_controls", Context.MODE_PRIVATE).getFloat("opacity", .75f);
+    }
+
+    static void controlsOpacity(Context context, float value) {
+        context.getSharedPreferences("fh2_controls", Context.MODE_PRIVATE).edit().putFloat("opacity", value).apply();
+    }
+
     static final int DISPLAY_SCALE_MIN = 25;
 
     /**

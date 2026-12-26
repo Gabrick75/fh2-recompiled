@@ -35,6 +35,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
@@ -1063,6 +1064,11 @@ public final class GameActivity extends SDLActivity
             stretchToggle.setEnabled(!on);
             applyStretch(controls.stretch, on);
         }));
+        panel.addView(slider(tr(R.string.controls_opacity), 15, 100,
+                Math.round(controls.opacity * 100), v -> {
+                    controls.opacity = v / 100f;
+                    controls.invalidate();
+                }));
         panel.addView(toggle(tr(R.string.vibrate_on_touch), controls.haptics, on -> controls.haptics = on));
         panel.addView(toggle(tr(R.string.hide_the_controls_when_a_gamepad), controls.hideWithGamepad,
                 on -> controls.hideWithGamepad = on));
@@ -1076,15 +1082,14 @@ public final class GameActivity extends SDLActivity
                 on -> controls.setSteeringArrows(on)));
         panel.addView(slider(tr(R.string.arrow_steering_strength), 40, 100,
                 Math.round(controls.arrowLock * 100), v -> controls.arrowLock = v / 100f));
-        panel.addView(slider(tr(R.string.controls_opacity), 15, 100,
-                Math.round(controls.opacity * 100), v -> {
-                    controls.opacity = v / 100f;
-                    controls.invalidate();
-                }));
 
+        // Taller than a phone's screen: without scrolling, the last rows are cut off.
+        ScrollView scroll = new ScrollView(this);
+        scroll.setScrollbarFadingEnabled(false);
+        scroll.addView(panel);
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(tr(R.string.controls_settings))
-                .setView(panel)
+                .setView(scroll)
                 .setPositiveButton(tr(R.string.close), (d, w) -> controls.save())
                 .setOnDismissListener(d -> controls.save())
                 .show();

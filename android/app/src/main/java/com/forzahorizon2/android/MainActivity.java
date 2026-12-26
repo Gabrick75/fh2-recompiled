@@ -195,6 +195,8 @@ public final class MainActivity extends AppCompatActivity {
         if (currentPage == HOME) homeVideo.resume();
         // Back from the game: it may have unlocked some.
         if (content != null && pages[ACHIEVEMENTS] != null) rebuildPage(ACHIEVEMENTS);
+        // The touch controls can be adjusted in the game too.
+        if (content != null && pages[SOUND] != null) rebuildPage(SOUND);
         if (hasStorageAccess()) {
             showGameFolder(null);
             CarModSetup.resume(this);
@@ -1764,7 +1766,23 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout lockRow = ui.stackedRow(tr(R.string.arrow_steering_strength),
                 tr(R.string.how_far_the_arrows_turn_the_wheel), lockBox);
         lockRow.setVisibility(GameOptions.steeringArrows(this) ? View.VISIBLE : View.GONE);
+        LinearLayout opacityBox = ui.column();
+        TextView opacityPercent = ui.text("", 22, Menu.PRIMARY, true);
+        opacityBox.addView(opacityPercent);
+        int opacity = Math.max(15, Math.min(100, Math.round(GameOptions.controlsOpacity(this) * 100)));
+        opacityPercent.setText(opacity + " %");
+        Slider opacitySlider = ui.slider(15, 100, 1, opacity);
+        LinearLayout.LayoutParams opacityLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT);
+        opacityLp.topMargin = dp(2);
+        opacityBox.addView(opacitySlider, opacityLp);
+        opacitySlider.addOnChangeListener((s, value, fromUser) -> {
+            if (!fromUser) return;
+            GameOptions.controlsOpacity(this, Math.round(value) / 100f);
+            opacityPercent.setText(Math.round(value) + " %");
+        });
         LinearLayout touchBox = ui.group(
+                ui.stackedRow(tr(R.string.controls_opacity), tr(R.string.controls_opacity_description), opacityBox),
                 ui.toggleRow(tr(R.string.steer_with_arrows),
                         tr(R.string.two_arrows_on_the_left_instead),
                         GameOptions.steeringArrows(this),

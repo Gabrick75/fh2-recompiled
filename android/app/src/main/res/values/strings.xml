@@ -31,6 +31,7 @@
     <string name="compatible">Compatible</string>
     <string name="compile_shaders_in_the_background">Compile shaders in the background</string>
     <string name="controls_opacity">Controls opacity</string>
+    <string name="controls_opacity_description">How visible the buttons on the screen are during the game.</string>
     <string name="controls_settings">Controls settings</string>
     <string name="copied">"Copied "</string>
     <string name="copying_the_game">Copying the game…</string>
