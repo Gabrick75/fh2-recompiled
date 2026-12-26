@@ -300,6 +300,11 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_cache_buscas_comprobar, false, "FH2",
                     "Native renderer (measurement): fingerprint each fetch cache hit against the guest data and count "
                     "the mismatches (they miss and copy as usual)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(fh2_nativo_cache_buscas_mb, 0, "FH2",
+                     "Native renderer: size of the vertex fetch cache in MB. 0 = 80 with 8 GB of RAM or more, 40 "
+                     "otherwise; always within the device's maxStorageBufferRange")
+    .range(0, 192)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_DOUBLE(fh2_nativo_a2c_umbral, 0.5, "FH2",
                       "Native renderer (test): alpha threshold that stands in for alpha to coverage, with "
                       "fh2_nativo_a2c_pontilhado off");
@@ -15916,8 +15921,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   }
 
   // fh2_nativo_cache_buscas: its persistent buffer, storage usage (binding 3), of the upload buffer's memory type and
-  // mapped for good, and its write watch. 58 MB on every phone, under the 64 MB the upload buffer already binds whole
-  // there (so it fits maxStorageBufferRange): 40 MB of cache segments and a 6 MB transient area per work slot. The
+  // mapped for good, and its write watch: the cache segments and a 6 MB transient area per work slot, bound whole, so
+  // all of it has to fit maxStorageBufferRange. 40 MB of segments, 80 MB with 8 GB of RAM or more: at 4x world
+  // detail the S23 Ultra ran out of segments in most sessions (up to 74,000 times) and the copies that fell to the
+  // transient area forced thousands of submissions (size from the AYN Thor fork by Jurena). The
   // transient areas take what is not cached, so a submission is only forced when one fills, like the upload buffer.
   // Before them, hits kept every segment busy and the S23 Ultra forced ~110 submissions a second. If anything fails,
   // the fetches stay in the upload buffer.
@@ -15925,7 +15932,23 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     if (!REXCVAR_GET(fh2_nativo_cache_buscas) || memoria_ == nullptr) {
       return;
     }
-    cache_buscas_.Configurar(kSegmentosCacheBuscas);
+#if defined(__linux__)
+    const uint64_t ram = uint64_t(sysconf(_SC_PHYS_PAGES)) * uint64_t(sysconf(_SC_PAGESIZE));
+#else
+    const uint64_t ram = 0;
+#endif
+    const int32_t pedidos_mb = REXCVAR_GET(fh2_nativo_cache_buscas_mb);
+    uint64_t segmentos = pedidos_mb > 0 ? (uint64_t(pedidos_mb) << 20) / CacheVerticesEntreFotogramas::kTamanoSegmento
+                         : ram >= (uint64_t(7) << 30) ? 2 * kSegmentosCacheBuscas
+                                                      : kSegmentosCacheBuscas;
+    // The buffer's own size may be rounded up: one segment of margin above the base size.
+    const uint64_t rango = dispositivo_->properties().maxStorageBufferRange;
+    const uint64_t transitoria = kRanurasDeTrabajo * kBuscasTransitoria;
+    const uint64_t caben = rango > transitoria ? (rango - transitoria) / CacheVerticesEntreFotogramas::kTamanoSegmento : 0;
+    if (segmentos > kSegmentosCacheBuscas && segmentos >= caben) {
+      segmentos = std::max<uint64_t>(kSegmentosCacheBuscas, caben ? caben - 1 : 0);
+    }
+    cache_buscas_.Configurar(uint32_t(segmentos));
     VkBufferCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     info.size = cache_buscas_.Tamano() + kRanurasDeTrabajo * kBuscasTransitoria;
@@ -15959,8 +15982,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     cache_buscas_activo_ = true;
     cache_buscas_comprobar_ = REXCVAR_GET(fh2_nativo_cache_buscas_comprobar);
-    REXLOG_INFO("[fh2 nativo] cache de buscas: ENCENDIDA, {} MB en el tipo de memoria {} ({}){}",
-                cache_buscas_.Tamano() >> 20, subida_tipo_,
+    REXLOG_INFO("[fh2 nativo] cache de buscas: ENCENDIDA, {} MB (maxStorageBufferRange {} MB) en el tipo de memoria {} "
+                "({}){}",
+                cache_buscas_.Tamano() >> 20, rango >> 20, subida_tipo_,
                 subida_coherente_ ? "coherente" : "se publica antes de enviar",
                 cache_buscas_comprobar_ ? "; comprobando cada acierto con XXH3" : "");
   }
@@ -16017,7 +16041,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   VkDeviceSize cache_buscas_escrito_min_ = ~VkDeviceSize(0), cache_buscas_escrito_max_ = 0;
   uint64_t envios_llenos_buscas_ = 0;  // submissions forced because its segments were all in use
   uint64_t buscas_sin_sitio_ = 0;      // fetches left empty for want of room (expected 0)
-  static constexpr uint32_t kSegmentosCacheBuscas = 10;                  // 40 MB of 4 MB segments
+  static constexpr uint32_t kSegmentosCacheBuscas = 10;  // 40 MB of 4 MB segments; twice with 8 GB of RAM
   static constexpr VkDeviceSize kBuscasTransitoria = VkDeviceSize(6) << 20;  // per work slot
   VkDeviceSize buscas_transitoria_usado_ = 0;  // in the current slot's area
   // fh2_nativo_cache_vertices (CrearCacheVertices). Ring only, except the write watch (CacheVerticesEntreFotogramas).
