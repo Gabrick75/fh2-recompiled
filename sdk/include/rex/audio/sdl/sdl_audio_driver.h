@@ -63,6 +63,16 @@ class SDLAudioDriver : public AudioDriver {
   void Bomba();
   std::thread bomba_ = {};
   std::atomic<bool> bomba_activa_{false};
+  // Watches how much of real time the device takes and opens it again with larger buffers when it plays gaps
+  // (audio_sdl_vigilar_consumo). Only the pump's thread runs these, and it is joined before the stream goes away.
+  void VigilarConsumo();
+  bool ReabrirSalida(int32_t tramas);
+  std::atomic<uint64_t> bloques_pedidos_{0};
+  std::atomic<int64_t> ultima_llamada_ns_{0};
+  int32_t tramas_salida_ = 0;
+  int64_t ventana_inicio_ns_ = 0;
+  uint64_t ventana_bloques_ = 0;
+  int ventanas_malas_ = 0;
 };
 
 }  // namespace rex::audio::sdl

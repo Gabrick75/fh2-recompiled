@@ -63,6 +63,12 @@ REXCVAR_DEFINE_INT32(audio_sdl_tramas_dispositivo, REX_PLATFORM_ANDROID ? 2048 :
                      "Tramas por buffer del dispositivo SDL (SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES); 0 = lo que "
                      "elija SDL (en Android 20 ms)")
     .range(0, 8192);
+// Bluetooth on some phones takes the sound in bursts longer than SDL's ring (three device buffers, 128 ms): an
+// Honor with an Adreno 830 asked for ~180 ms at a time, SDL had 128 and filled the rest with silence itself, so
+// 20 % of the sound was gaps while the game's blocks were all there. The device then takes less than real time.
+REXCVAR_DEFINE_BOOL(audio_sdl_vigilar_consumo, REX_PLATFORM_ANDROID != 0, "Audio",
+                    "Reabrir la salida SDL con buferes mayores cuando toma menos audio que el tiempo real, "
+                    "como con algunos auriculares Bluetooth (necesita audio_sdl_bomba)");
 REXCVAR_DEFINE_INT32(audio_volcado_salida_s, 0, "Audio",
                      "Diagnostico: segundos de lo que el driver SDL entrega al dispositivo (con los "
                      "silencios por falta de tramas) que se guardan en audio_salida.wav; 0 = nada");
@@ -190,7 +196,8 @@ bool SDLAudioDriver::Initialize() {
   SDL_SetHint(SDL_HINT_ANDROID_LOW_LATENCY_AUDIO, "0");
 #endif
 
-  if (const int32_t tramas = REXCVAR_GET(audio_sdl_tramas_dispositivo); tramas > 0) {
+  tramas_salida_ = REXCVAR_GET(audio_sdl_tramas_dispositivo);
+  if (const int32_t tramas = tramas_salida_; tramas > 0) {
     SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(tramas).c_str());
   }
 
@@ -290,6 +297,74 @@ bool SDLAudioDriver::Initialize() {
   return true;
 }
 
+bool SDLAudioDriver::ReabrirSalida(int32_t tramas) {
+  // Closing first: SDL only reads the hint when it opens the physical device, which closes with its last stream.
+  SDL_DestroyAudioStream(sdl_stream_);
+  sdl_stream_ = nullptr;
+  SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, std::to_string(tramas).c_str());
+  SDL_AudioSpec spec = {};
+  spec.freq = frame_frequency_;
+  spec.format = SDL_AUDIO_F32LE;
+  spec.channels = sdl_device_channels_;
+  sdl_stream_ = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, SDLCallback, this);
+  if (!sdl_stream_ || !SDL_ResumeAudioStreamDevice(sdl_stream_)) {
+    REXAPU_ERROR("[audio] no se pudo reabrir la salida con {} tramas: {}", tramas, SDL_GetError());
+    return false;
+  }
+  tramas_salida_ = tramas;
+  return true;
+}
+
+void SDLAudioDriver::VigilarConsumo() {
+  constexpr int64_t kVentanaNs = 3'000'000'000;
+  constexpr int64_t kPausaNs = 400'000'000;
+  constexpr int32_t kTramasMax = 8192;
+  if (!sdl_stream_ || tramas_salida_ <= 0 || tramas_salida_ >= kTramasMax) {
+    return;
+  }
+  const int64_t ahora = std::chrono::steady_clock::now().time_since_epoch().count();
+  const uint64_t bloques = bloques_pedidos_.load(std::memory_order_relaxed);
+  const int64_t ultima = ultima_llamada_ns_.load(std::memory_order_relaxed);
+  // Not started yet, the app in the background or the output changing device: nothing to judge.
+  if (!ultima || ahora - ultima > kPausaNs) {
+    ventana_inicio_ns_ = 0;
+    ventanas_malas_ = 0;
+    return;
+  }
+  if (!ventana_inicio_ns_) {
+    ventana_inicio_ns_ = ahora;
+    ventana_bloques_ = bloques;
+    return;
+  }
+  const int64_t duracion = ahora - ventana_inicio_ns_;
+  if (duracion < kVentanaNs) {
+    return;
+  }
+  const double tomado = double(bloques - ventana_bloques_) * double(channel_samples_) * 1e9 /
+                        (double(frame_frequency_) * double(duracion));
+  ventana_inicio_ns_ = ahora;
+  ventana_bloques_ = bloques;
+  // Two windows in a row: a device that asks for ~180 ms at a time moves a single one by ~6 %.
+  if (tomado >= 0.92) {
+    ventanas_malas_ = 0;
+    return;
+  }
+  if (++ventanas_malas_ < 2) {
+    return;
+  }
+  ventanas_malas_ = 0;
+  ventana_inicio_ns_ = 0;
+  const int32_t antes = tramas_salida_;
+  const int32_t nuevas = std::min(antes * 2, kTramasMax);
+  REXAPU_WARN("[audio] la salida solo toma el {:.1f} % del tiempo real (huecos en el sonido): buferes de {} a {} "
+              "tramas",
+              tomado * 100.0, antes, nuevas);
+  if (!ReabrirSalida(nuevas)) {
+    ReabrirSalida(antes);
+    tramas_salida_ = kTramasMax;  // no more attempts
+  }
+}
+
 void SDLAudioDriver::Bomba() {
 #if REX_PLATFORM_ANDROID || REX_PLATFORM_GNU_LINUX
   // Its own name, so Android's thread pinning (android_rendimiento.cpp) can tell it is an audio thread.
@@ -300,7 +375,11 @@ void SDLAudioDriver::Bomba() {
   const auto intervalo =
       std::chrono::nanoseconds(1'000'000'000ll * channel_samples_ / frame_frequency_);
   auto plazo = Reloj::now() + intervalo;
+  const bool vigilar = REXCVAR_GET(audio_sdl_vigilar_consumo);
   while (bomba_activa_.load(std::memory_order_relaxed)) {
+    if (vigilar) {
+      VigilarConsumo();
+    }
     const auto ahora = Reloj::now();
     if (ahora < plazo) {
 #if REX_PLATFORM_ANDROID
@@ -316,7 +395,9 @@ void SDLAudioDriver::Bomba() {
     // whenever this thread woke up late: on a POCO X7 Pro with the threads squeezed onto two cores, ~1,355
     // blocks per 10 s instead of 1,875, and the sound came out slow and robotic. The reserve still caps
     // it, and more than a reserve behind (a pause, a long stall) is not caught up.
-    const size_t reserva = size_t(REXCVAR_GET(audio_sdl_bomba_cola));
+    // With larger device buffers SDL asks for that much more at once: room for its three.
+    const size_t reserva = std::max(size_t(REXCVAR_GET(audio_sdl_bomba_cola)),
+                                    tramas_salida_ > 2048 ? size_t(tramas_salida_) * 3 / channel_samples_ : 0);
     const size_t debidas = std::min<size_t>(1 + size_t((ahora - plazo) / intervalo), reserva);
     size_t en_cola;
     {
@@ -440,6 +521,9 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
           uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(ahora - llamada_sdl_anterior).count()));
     }
     llamada_sdl_anterior = ahora;
+    driver->ultima_llamada_ns_.store(ahora.time_since_epoch().count(), std::memory_order_relaxed);
+    driver->bloques_pedidos_.fetch_add(uint64_t(std::max((additional_amount + len - 1) / len, 0)),
+                                       std::memory_order_relaxed);
     ++llamadas_sdl;
     pedido_max_tramas = std::max(pedido_max_tramas, (additional_amount + len - 1) / len);
   }
