@@ -253,6 +253,12 @@ REXCVAR_DEFINE_INT32(fh2_nativo_envio_parcial, 250, "FH2",
                      "off)")
     .range(0, 100000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// The parameters of the direct vertex fetches and the input remaps as specialization constants (shader_common.h,
+// g_Fh2Fijos): the driver drops the per-vertex decoder. Needs a shader library built with it; an older one ignores it.
+REXCVAR_DEFINE_BOOL(fh2_nativo_elementos_fijos, true, "FH2",
+                    "Native renderer: vertex fetch formats fixed in the pipelines instead of decoded per vertex");
+REXCVAR_DEFINE_INT32(fh2_nativo_elementos_fijos_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_elementos_fijos every N seconds (0 = off)");
 REXCVAR_DEFINE_INT32(fh2_nativo_omitir_categorias, 0, "FH2",
                      "Native renderer (FPS test): bit mask of pass categories whose draws are skipped: 1 others, "
                      "4 scene (1280 with depth), 8 reflection (640), 16 cube and blur (320), 32 smaller, 256 1280 "
@@ -2292,8 +2298,24 @@ struct EntradaVertices {
   // Locations whose input comes in k_10_11_11 (bit L) and signed (bit 16 + L): specialization constant 1, carried
   // in the pipeline key's "relleno" word.
   uint32_t fh2_entradas_1011 = 0;
+  // fh2_nativo_elementos_fijos: per declared element, the words the direct fetches read from the shared constants
+  // (FH2_COMPARTIDA_ELEMENTOS, _SWIZZLES), and the fingerprint of the input with them and the remaps in it: the
+  // pipeline key takes it instead of huella and the pipeline gets them as specialization constants.
+  uint32_t fh2_n_elementos = 0;
+  std::array<std::array<uint32_t, 3>, 32> fh2_elementos{};
+  uint64_t fh2_huella_fija = 0;
 #endif
 };
+
+#if defined(FH2_RECOMP)
+// A declared vertex element as the D3D patched its fetch (three words of the microcode), as the shaders take it.
+std::array<uint32_t, 3> Fh2PalabrasElemento(uint32_t d0, uint32_t d1, uint32_t d2) {
+  const uint32_t constante = ((d0 >> 20) & 0x1F) * 3 + ((d0 >> 25) & 0x3);
+  const uint32_t banderas = ((d1 >> 12) & 0x1) | (((d1 >> 13) & 0x1) << 1) | (((d1 >> 14) & 0x1) << 2);
+  return {constante | (((d1 >> 16) & 0x3F) << 8) | (banderas << 16) | (((d1 >> 24) & 0x3F) << 24),
+          (d2 & 0xFF) | (uint32_t(int32_t(d2 << 1) >> 9) << 8), d1 & 0xFFF};
+}
+#endif
 
 // Copy of the SPIR-V without the writes to the color targets (output variables with Location 0..3).
 // Returns empty if the module cannot be walked or there was nothing to remove.
@@ -2490,6 +2512,13 @@ struct RegistroPipeline {
   uint32_t n_enlaces = 0;
   AtributoRegistro atributos[kMaxAtributos] = {};
   uint32_t zancadas[kMaxEnlaces] = {};
+#if defined(FH2_RECOMP)
+  // fh2_nativo_elementos_fijos: what goes into the pipeline's specialization constants (EntradaVertices).
+  uint32_t fijos = 0;
+  uint32_t n_elementos = 0;
+  uint32_t elementos[32][3] = {};
+  uint32_t remapeos[22] = {};
+#endif
 };
 static_assert(std::has_unique_object_representations_v<RegistroPipeline>,
               "RegistroPipeline se guarda en disco byte a byte: sin relleno implicito");
@@ -4308,9 +4337,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         const uint32_t d0 = parcheado[i], d1 = parcheado[i + 1], d2 = parcheado[i + 2];
         const uint32_t constante = ((d0 >> 20) & 0x1F) * 3 + ((d0 >> 25) & 0x3);
         const uint32_t banderas = ((d1 >> 12) & 0x1) | (((d1 >> 13) & 0x1) << 1) | (((d1 >> 14) & 0x1) << 2);
-        w[0] = constante | (((d1 >> 16) & 0x3F) << 8) | (banderas << 16) | (((d1 >> 24) & 0x3F) << 24);
-        w[1] = (d2 & 0xFF) | (uint32_t(int32_t(d2 << 1) >> 9) << 8);
-        compartidas[kPalabraFh2Swizzles + e] = d1 & 0xFFF;  // the swizzle the D3D patched (fh2SwizzleElemento)
+        const auto palabras_elemento = Fh2PalabrasElemento(d0, d1, d2);
+        w[0] = palabras_elemento[0];
+        w[1] = palabras_elemento[1];
+        compartidas[kPalabraFh2Swizzles + e] = palabras_elemento[2];  // fh2SwizzleElemento
         // Diagnostic (once per VS): the element's fetch as the D3D patched it, swizzle included; the translated
         // shader applies the container's own swizzle to these direct fetches (fh2BuscaElemento).
         static std::set<uint64_t> vistos_elementos;
@@ -4705,6 +4735,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     clave.vs = p.vs->numero + 1;
     clave.ps = ps ? ps->numero + 1 : 0;  // 0: mode 5, no fragment stage
     clave.entrada = entrada->huella;
+#if defined(FH2_RECOMP)
+    if (Fh2ElementosFijos() && entrada->fh2_huella_fija) {
+      clave.entrada = entrada->fh2_huella_fija;
+    }
+#endif
     clave.topologia = uint32_t(topologia);
     if (usar_ubo_) {
       especializacion |= kSpecConstantesUbo;  // the shaders read from set 4
@@ -5283,6 +5318,28 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                       : cuenta;
       ++dibujos_por_categoria_[categoria];
       triangulos_por_categoria_[categoria] += vertices_dibujo / 3;
+      if (perfil_pase_) {
+        if (perfil_pase_->dibujos && contexto_->PerfilPorDibujo()) {
+          const PerfilPase pase = *perfil_pase_;
+          contexto_->MarcarGpu(categoria_pase_);
+          perfil_pase_ = contexto_->PerfilDePase();
+          perfil_pase_->color = pase.color;
+          perfil_pase_->profundidad = pase.profundidad;
+          perfil_pase_->colores = pase.colores;
+          perfil_pase_->pitch = pase.pitch;
+          perfil_pase_->ancho = pase.ancho;
+          perfil_pase_->alto = pase.alto;
+        }
+        ++perfil_pase_->dibujos;
+        perfil_pase_->indices += vertices_dibujo;
+        if (!ps) {
+          ++perfil_pase_->sin_ps;
+          perfil_pase_->indices_sin_ps += vertices_dibujo;
+        }
+        auto& s = perfil_pase_->shaders[uint32_t(p.vs->numero) << 16 | (ps ? uint32_t(ps->numero) : 0xFFFFu)];
+        ++s.first;
+        s.second += vertices_dibujo;
+      }
     }
     // In the diagnostic frame, one query per draw with its pixel shader.
     // The diagnostic window is decided by the context, at the Swap. With the diagnostic off (the normal
@@ -6412,6 +6469,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       }
       const uint32_t categoria_cerrada = categoria_pase_;
       pase_activo_ = false;
+      perfil_pase_ = nullptr;
       // Just in case. A pending sky with the pass already closed cannot be recorded; it is counted so it
       // shows up in the report instead of disappearing silently.
       if (cielo_pendiente_) {
@@ -10555,6 +10613,31 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return m.siguiente < m.capacidad ? m.siguiente++ : 0;
   }
 
+#if defined(FH2_RECOMP)
+  // fh2_nativo_elementos_fijos, or its state in this window of the measurement (fh2_nativo_elementos_fijos_alternar_s).
+  bool Fh2ElementosFijos() {
+    if (fh2_fijos_fotograma_ != fotograma_) {
+      fh2_fijos_fotograma_ = fotograma_;
+      const int32_t alternar = REXCVAR_GET(fh2_nativo_elementos_fijos_alternar_s);
+      bool fijos = REXCVAR_GET(fh2_nativo_elementos_fijos);
+      if (alternar > 0) {
+        const auto ahora = std::chrono::steady_clock::now();
+        const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(ahora - fh2_fijos_inicio_).count();
+        fijos = (segundos / alternar) % 2 == 1;
+        if (fijos != fh2_fijos_) {
+          const double s = std::chrono::duration<double>(ahora - fh2_fijos_cambio_).count();
+          REXLOG_INFO("[fh2 nativo] elementos fijos A/B: {} {:.2f} fps", fh2_fijos_ ? "FIJOS" : "GENERICOS",
+                      double(fotograma_ - fh2_fijos_desde_) / std::max(s, 1e-3));
+          fh2_fijos_cambio_ = ahora;
+          fh2_fijos_desde_ = fotograma_;
+        }
+      }
+      fh2_fijos_ = fijos;
+    }
+    return fh2_fijos_;
+  }
+#endif
+
   // The draw's vertex input, recomputed only when the patched VS changes.
   const EntradaVertices* EntradaDe(const PeticionDibujo& p) {
     if (entrada_generacion_ == p.generacion_vs && entrada_vs_ == p.vs) {
@@ -10773,6 +10856,24 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     huella = XXH3_64bits_withSeed(entrada_.enlaces.data(),
                                   entrada_.enlaces.size() * sizeof(EnlaceVertices), huella);
     entrada_.huella = huella ^ entrada_.especializacion;
+#if defined(FH2_RECOMP)
+    if (vs.elementos.size() <= entrada_.fh2_elementos.size()) {
+      for (const ElementoVertice& elemento : vs.elementos) {
+        const size_t i = size_t(elemento.instruccion) * 3;
+        if (i + 2 < parcheado.size()) {
+          entrada_.fh2_elementos[entrada_.fh2_n_elementos] =
+              Fh2PalabrasElemento(parcheado[i], parcheado[i + 1], parcheado[i + 2]);
+        }
+        ++entrada_.fh2_n_elementos;
+      }
+      if (vs.fh2_buscas) {
+        huella = XXH3_64bits_withSeed(entrada_.fh2_elementos.data(), sizeof(entrada_.fh2_elementos), entrada_.huella);
+      } else {
+        entrada_.fh2_n_elementos = 0;  // only the remaps
+      }
+      entrada_.fh2_huella_fija = XXH3_64bits_withSeed(entrada_.remapeos.data(), sizeof(entrada_.remapeos), huella) | 1;
+    }
+#endif
     entrada_valida_ = true;
     return &entrada_;
   }
@@ -12934,6 +13035,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // longer tells them apart: the scene fell into the shadow bucket and vanished from its own category.
     categoria_pase_ = CategoriaDeDestino(pitch, claves);
     contexto_->MarcarGpu(categoria_pase_);
+    perfil_pase_ = contexto_->PerfilDePase();
     const bool sombras_sin_load =
         es_sombras && REXCVAR_GET(nfsmw_nativo_pase_sombras_sin_load);
     // fh2_nativo_borrados_diferidos: the attachments with a held clear are cleared by this pass (loadOp = CLEAR); the
@@ -13253,6 +13355,15 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
 #endif
     std::copy(std::begin(formatos), std::end(formatos), std::begin(pase_formatos_));
+    if (perfil_pase_) {
+      perfil_pase_->color = uint32_t(claves[0] >> 16);
+      perfil_pase_->profundidad = uint32_t(claves[4] >> 16);
+      for (uint32_t i = 0; i < 4; ++i) perfil_pase_->colores += claves[i] ? 1 : 0;
+      perfil_pase_->pitch = pitch;
+      perfil_pase_->borrados = mascara_borrar;
+      perfil_pase_->ancho = inicio.renderArea.extent.width;
+      perfil_pase_->alto = inicio.renderArea.extent.height;
+    }
     pase_rp_ = pase;
     pase_vs_sincronizado_ = barrera_vs_pendiente_;  // fh2_nativo_vertices_sin_espera (Dibujar)
     barrera_vs_pendiente_ = false;
@@ -15003,9 +15114,24 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                                uint32_t& n_colores_salida) {
 #if defined(FH2_RECOMP)
     // Constant 1: FH2's k_10_11_11 vertex inputs (EntradaVertices::fh2_entradas_1011, in the key's "relleno").
-    const uint32_t valores[2] = {clave.especializacion, clave.relleno};
-    const VkSpecializationMapEntry mapas[2] = {{0, 0, sizeof(uint32_t)}, {1, sizeof(uint32_t), sizeof(uint32_t)}};
-    const VkSpecializationInfo especializacion{2, mapas, sizeof(valores), valores};
+    // Constants 2 on, with fh2_nativo_elementos_fijos: a flag, three words per declared vertex element and the remaps.
+    // A constant the module does not have (an older library) is ignored.
+    constexpr uint32_t kFijos = 3 + 32 * 3 + 22;
+    std::array<uint32_t, kFijos> valores{clave.especializacion, clave.relleno};
+    std::array<VkSpecializationMapEntry, kFijos> mapas;
+    for (uint32_t i = 0; i < kFijos; ++i) {
+      mapas[i] = {i, i * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
+    }
+    uint32_t n_valores = 2;
+    if (entrada.fh2_huella_fija && clave.entrada == entrada.fh2_huella_fija) {
+      valores[2] = 1;
+      for (uint32_t e = 0; e < entrada.fh2_n_elementos; ++e) {
+        std::copy(entrada.fh2_elementos[e].begin(), entrada.fh2_elementos[e].end(), valores.begin() + 3 + e * 3);
+      }
+      std::copy(entrada.remapeos.begin(), entrada.remapeos.end(), valores.begin() + 3 + 32 * 3);
+      n_valores = kFijos;
+    }
+    const VkSpecializationInfo especializacion{n_valores, mapas.data(), n_valores * sizeof(uint32_t), valores.data()};
 #else
     const VkSpecializationMapEntry mapa{0, 0, sizeof(uint32_t)};
     const VkSpecializationInfo especializacion{1, &mapa, sizeof(uint32_t), &clave.especializacion};
@@ -15230,6 +15356,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     for (uint32_t k = 0; k < r.n_enlaces; ++k) {
       r.zancadas[k] = entrada.enlaces[k].zancada;
     }
+#if defined(FH2_RECOMP)
+    if (entrada.fh2_huella_fija && clave.entrada == entrada.fh2_huella_fija) {
+      r.fijos = 1;
+      r.n_elementos = entrada.fh2_n_elementos;
+      for (uint32_t e = 0; e < r.n_elementos; ++e) {
+        std::copy(entrada.fh2_elementos[e].begin(), entrada.fh2_elementos[e].end(), r.elementos[e]);
+      }
+      std::copy(entrada.remapeos.begin(), entrada.remapeos.end(), r.remapeos);
+    }
+#endif
     indice_lista_.emplace(huella, SIZE_MAX);  // from this session: not recorded again
     lista_sesion_.push_back(r);
     ++lista_sin_guardar_;
@@ -15407,6 +15543,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         for (uint32_t k = 0; k < r.n_enlaces; ++k) {
           entrada.enlaces.push_back({0, r.zancadas[k]});
         }
+#if defined(FH2_RECOMP)
+        if (r.fijos) {
+          entrada.fh2_huella_fija = r.clave.entrada;
+          entrada.fh2_n_elementos = std::min(r.n_elementos, 32u);
+          for (uint32_t e = 0; e < entrada.fh2_n_elementos; ++e) {
+            std::copy(std::begin(r.elementos[e]), std::end(r.elementos[e]), entrada.fh2_elementos[e].begin());
+          }
+          std::copy(std::begin(r.remapeos), std::end(r.remapeos), entrada.remapeos.begin());
+        }
+#endif
         if (modulo_vs != VK_NULL_HANDLE && (!r.clave.ps || modulo_ps != VK_NULL_HANDLE) &&
             it_pase->second != VK_NULL_HANDLE) {
           VkPipeline pipeline = VK_NULL_HANDLE;
@@ -16237,6 +16383,12 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   uint64_t compartidas_epoca_ = UINT64_MAX;
 
   EntradaVertices entrada_;
+#if defined(FH2_RECOMP)
+  bool fh2_fijos_ = true;  // Fh2ElementosFijos
+  uint64_t fh2_fijos_fotograma_ = UINT64_MAX, fh2_fijos_desde_ = 0;
+  const std::chrono::steady_clock::time_point fh2_fijos_inicio_ = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point fh2_fijos_cambio_ = std::chrono::steady_clock::now();
+#endif
   const EntradaVertices* entrada_actual_ = &entrada_;  // entrada_ or a cache element
   std::unordered_map<uint64_t, EntradaVertices> entradas_cache_;
   uint64_t entradas_cache_aciertos_ = 0;
@@ -16269,6 +16421,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   uint64_t testigo_siguiente_ = 0;
   uint32_t consulta_oclusion_ = UINT32_MAX;
   uint32_t categoria_pase_ = kGpuOtros;
+  PerfilPase* perfil_pase_ = nullptr;  // fh2_nativo_perfil_pases_s: the open pass's entry
   bool enviado_tras_sombras_ = false;        // once per frame
   // Per-frame copies of the diagnostic cvars (see the comment at the Swap).
   std::string diag_omitir_ps_texto_;

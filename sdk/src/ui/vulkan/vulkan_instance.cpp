@@ -9,6 +9,8 @@
  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
  */
 
+#include <algorithm>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -37,6 +39,10 @@ REXCVAR_DEFINE_STRING(android_gpu_driver_name, "", "UI/Vulkan", "Android custom 
 REXCVAR_DEFINE_STRING(android_native_lib_dir, "", "UI/Vulkan", "Android hook library directory")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_STRING(android_tmp_dir, "", "UI/Vulkan", "Android custom loader temporary directory")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// Mesa reads its options from the environment (TU_DEBUG, TU_DEBUG_FILE, TU_AUTOTUNE_ALGO, PAN_MESA_DEBUG...).
+REXCVAR_DEFINE_STRING(android_gpu_driver_env, "", "UI/Vulkan",
+                      "Environment variables set before the Vulkan driver is loaded, NAME=value separated by ';'")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 #endif
 
@@ -109,6 +115,19 @@ std::unique_ptr<VulkanInstance> VulkanInstance::Create(const bool with_surface,
   loader_loaded = true;
 #else
 #if REX_PLATFORM_ANDROID
+  {
+    const std::string env = REXCVAR_GET(android_gpu_driver_env);
+    for (size_t start = 0; start < env.size();) {
+      const size_t end = std::min(env.find(';', start), env.size());
+      const std::string entry = env.substr(start, end - start);
+      const size_t equals = entry.find('=');
+      if (equals != std::string::npos && equals) {
+        setenv(entry.substr(0, equals).c_str(), entry.substr(equals + 1).c_str(), 1);
+        REXLOG_INFO("Vulkan driver environment: {}", entry);
+      }
+      start = end + 1;
+    }
+  }
   vulkan_instance->loader_.Adopt(rex_android_open_vulkan(
       REXCVAR_GET(android_native_lib_dir).c_str(), REXCVAR_GET(android_tmp_dir).c_str(),
       REXCVAR_GET(android_gpu_driver_dir).c_str(), REXCVAR_GET(android_gpu_driver_name).c_str()));

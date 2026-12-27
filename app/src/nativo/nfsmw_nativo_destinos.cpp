@@ -50,6 +50,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <array>
+#include <deque>
 #include <map>
 #include <tuple>
 #include <source_location>
@@ -757,6 +758,12 @@ REXCVAR_DEFINE_INT32(fh2_nativo_copias_en_pase_alternar_s, 0, "FH2",
                      "Test: alternate fh2_nativo_copias_en_pase on/off every this many seconds and log the FPS and the "
                      "GPU time of each window ('copias en pase A/B'). The textures keep STORAGE in both. 0 = use the cvar")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_BOOL(fh2_nativo_perfil_dibujos, false, "FH2",
+                    "Test: with fh2_nativo_perfil_pases_s, one line per draw instead of per pass. Only means something "
+                    "with nfsmw_nativo_marcas_precisas and a GPU that is not rendering the pass in tiles");
+REXCVAR_DEFINE_INT32(fh2_nativo_perfil_pases_s, 0, "FH2",
+                     "Test: every this many seconds, log one frame pass by pass ('perfil'): targets, area, draws, indices, "
+                     "GPU time and main shaders. Needs fh2_nativo_medir_gpu. 0 = never");
 REXCVAR_DEFINE_INT32(fh2_nativo_reciclar_resueltas_mb, 64, "FH2",
                      "Most memory the resolved texture pool may hold, estimated at 8 bytes a pixel (MB)");
 REXCVAR_DEFINE_BOOL(fh2_nativo_variantes_limpias, true, "FH2",
@@ -980,7 +987,7 @@ struct LecturaPendiente {
 // Output slots with nfsmw_nativo_salida_sin_espera (without it, only slot 0 is used).
 constexpr uint32_t kRanurasSalida = 3;
 // GPU timestamps per slot (the last one is kept for the final timestamp).
-constexpr uint32_t kMarcasPorRanura = 128;
+constexpr uint32_t kMarcasPorRanura = 1024;  // only 128 of them without fh2_nativo_perfil_pases_s (MarcasUsadas)
 constexpr uint8_t kGpuFin = 0xFF;
 // Host occlusion queries per work unit (draw spans of the game's queries).
 constexpr uint32_t kOclusionesPorRanura = 32;
@@ -1020,6 +1027,7 @@ struct RanuraTrabajo {
   std::chrono::steady_clock::time_point enviado{};
   std::vector<LecturaPendiente> lecturas;  // readbacks submitted with the work
   std::vector<uint8_t> categorias;  // GPU category of each timestamp written
+  std::vector<std::pair<uint32_t, uint32_t>> perfil;  // timestamp -> entry of the profiled frame
   bool marcas_precisas = false;      // intermediate marks with BOTTOM_OF_PIPE
   // Occlusion queries recorded in the work, in order from the slot's first one, with the number of the game
   // query they add to.
@@ -3015,6 +3023,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     Imagen* foto_hud = nullptr;
 #if defined(FH2_RECOMP)
     Fh2AbCopiasEnPase();
+    Fh2PerfilPases();
     if (fh2_hdr_foto_lista_) {
       foto_hud = &fh2_hdr_foto_;
     }
@@ -5016,14 +5025,64 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       return;
     }
     RanuraTrabajo& ranura = ranuras_[ranura_];
-    if (ranura.categorias.size() + 1 >= kMarcasPorRanura ||
-        (!ranura.categorias.empty() && ranura.categorias.back() == categoria)) {
+    if (ranura.categorias.size() + 1 >= MarcasUsadas() ||
+        (!ranura.categorias.empty() && ranura.categorias.back() == categoria && !perfil_activo_)) {
       return;  // no room (the last one is for the end mark) or same category continues
     }
     escribir_marca_(comandos_trabajo_,
                     ranura.marcas_precisas ? VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
                     consultas_, ranura_ * kMarcasPorRanura + uint32_t(ranura.categorias.size()));
     ranura.categorias.push_back(uint8_t(categoria));
+    if (perfil_activo_) {
+      perfil_.emplace_back();
+      ranura.perfil.emplace_back(uint32_t(ranura.categorias.size() - 1), uint32_t(perfil_.size() - 1));
+      perfil_.back().pitch = 0x10000 | categoria;  // a pass overwrites it (PerfilDePase)
+    }
+  }
+
+  static uint32_t MarcasUsadas() { return REXCVAR_GET(fh2_nativo_perfil_pases_s) > 0 ? kMarcasPorRanura : 128u; }
+  bool PerfilPorDibujo() const override { return REXCVAR_GET(fh2_nativo_perfil_dibujos); }
+
+  PerfilPase* PerfilDePase() override {
+    return perfil_activo_ && !perfil_.empty() ? &perfil_.back() : nullptr;
+  }
+
+  // Once per presented frame: starts and ends the profiled frame, and logs it once the GPU has done it.
+  void Fh2PerfilPases() {
+    const int32_t periodo = REXCVAR_GET(fh2_nativo_perfil_pases_s);
+    if (periodo <= 0 || consultas_ == VK_NULL_HANDLE || solo_uso_gpu_) return;
+    const auto ahora = std::chrono::steady_clock::now();
+    if (perfil_activo_) {
+      perfil_activo_ = false;
+      perfil_espera_ = 8;
+    } else if (perfil_espera_ && --perfil_espera_ == 0) {
+      uint64_t total = 0;
+      for (const PerfilPase& p : perfil_) total += p.ns;
+      REXLOG_INFO("[fh2 nativo] perfil: {} tramos, {:.2f} ms de GPU", perfil_.size(), double(total) / 1e6);
+      uint32_t n = 0;
+      for (const PerfilPase& p : perfil_) {
+        std::vector<std::pair<uint64_t, uint32_t>> orden;
+        for (const auto& [s, c] : p.shaders) orden.emplace_back(c.second, s);
+        std::sort(orden.rbegin(), orden.rend());
+        std::string shaders;
+        for (size_t i = 0; i < std::min<size_t>(orden.size(), 6); ++i) {
+          shaders += fmt::format(" v{}/p{}:{}x{}", orden[i].second >> 16, int16_t(orden[i].second & 0xFFFF),
+                                 p.shaders.at(orden[i].second).first, orden[i].first);
+        }
+        if (p.pitch & 0x10000) {
+          REXLOG_INFO("[fh2 nativo] perfil {:3} {:.2f} ms otra categoria {}", n++, double(p.ns) / 1e6, p.pitch & 0xFFFF);
+        } else {
+          REXLOG_INFO("[fh2 nativo] perfil {:3} {:.2f} ms color {:04X}x{} prof {:04X} pitch {} area {}x{} borra {:X} dibujos "
+                      "{} (sin PS {}) indices {} (sin PS {}){}", n++, double(p.ns) / 1e6, p.color, p.colores, p.profundidad,
+                      p.pitch, p.ancho, p.alto, p.borrados, p.dibujos, p.sin_ps, p.indices, p.indices_sin_ps, shaders);
+        }
+      }
+      perfil_.clear();
+    } else if (!perfil_espera_ && ahora - perfil_ultimo_ >= std::chrono::seconds(periodo)) {
+      perfil_ultimo_ = ahora;
+      perfil_.clear();
+      perfil_activo_ = true;
+    }
   }
 
   // The game's occlusion queries (see nfsmw_nativo_destinos.h).
@@ -7202,9 +7261,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       return false;
     }
     ranura.categorias.clear();
+    ranura.perfil.clear();
     if (consultas_ != VK_NULL_HANDLE) {
-      dfn_.vkCmdResetQueryPool(comandos_trabajo_, consultas_, ranura_ * kMarcasPorRanura,
-                               kMarcasPorRanura);
+      dfn_.vkCmdResetQueryPool(comandos_trabajo_, consultas_, ranura_ * kMarcasPorRanura, MarcasUsadas());
       if (solo_uso_gpu_) {
         // Start mark; the end one is written at submit. Out of every category (counted only in gpu_ns_).
         escribir_marca_(comandos_trabajo_, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, consultas_,
@@ -7340,6 +7399,11 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                 uint64_t(double(marcas[i + 1] - marcas[i]) * periodo_marca_ns_);
           }
         }
+        for (const auto& [marca, entrada] : ranura.perfil) {
+          if (marca + 1 < marcadas && entrada < perfil_.size() && marcas[marca + 1] >= marcas[marca]) {
+            perfil_[entrada].ns = uint64_t(double(marcas[marca + 1] - marcas[marca]) * periodo_marca_ns_);
+          }
+        }
         // GPU gap since the end of the previous submission (C2 report). Submissions are read in the order
         // they were sent; if one could not be read, marca_fin_previa_ is 0 and that gap is not counted.
         if (marca_fin_previa_ != 0) {
@@ -7367,6 +7431,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       marca_fin_previa_ = 0;
     }
     ranura.categorias.clear();
+    ranura.perfil.clear();
     LeerOclusiones(ranura);
     LeerVisibilidad(ranura);
     LeerEstadisticas(ranura);
@@ -8702,6 +8767,11 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   std::chrono::steady_clock::time_point fh2_ab_desde_{};
   std::array<uint64_t, kGpuCategorias> fh2_ab_gpu_{};
   uint64_t fh2_ab_copias_ = 0, fh2_ab_fotogramas_ = 0;
+  // fh2_nativo_perfil_pases_s. A deque: the open pass keeps a pointer to its entry.
+  std::deque<PerfilPase> perfil_;
+  bool perfil_activo_ = false;
+  uint32_t perfil_espera_ = 0;
+  std::chrono::steady_clock::time_point perfil_ultimo_{};
   // Depth resolves read as 8_8_8_8 (Fh2EmpaquetarProfundidad): the packed texture per address, the depth and
   // stencil views of each depth render target, and the descriptor sets per (depth view, packed texture view).
   std::map<uint32_t, Imagen> fh2_empaquetadas_;

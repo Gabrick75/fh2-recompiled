@@ -442,6 +442,9 @@ REXCVAR_DEFINE_STRING(fh2_nativo_biblioteca_dir, "", "FH2",
                       "Native renderer: another folder to look for fh2_shaders.nfsp in when the game is read from a "
                       "disc image (the launcher passes the game folder)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(fh2_nativo_biblioteca_archivo, "", "FH2",
+                      "Test: the shader library file to load, whatever the usual places hold (empty = the usual places)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(fh2_nativo_lecturas_diferidas, true, "FH2",
                     "Native renderer: hold fences behind pending read-backs instead of waiting for the GPU")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -850,6 +853,11 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       }
 #endif
     }
+#if defined(FH2_RECOMP)
+    if (const std::string otra = REXCVAR_GET(fh2_nativo_biblioteca_archivo); !otra.empty()) {
+      biblioteca = otra;
+    }
+#endif
     if (shaders_.Cargar(biblioteca)) {
       ActivarGanchos(&shaders_);  // step C5b: shader objects and Draw* records
     }
