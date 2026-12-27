@@ -93,7 +93,9 @@ O que acontece:
 4. Compila com DXC para SPIR-V Vulkan 1.2.
 5. Empacota em `app/out/shaders_fh2/fh2_shaders.nfsp`.
 
-Saída esperada: `spirv ok=4074 falhou=4` e o arquivo `fh2_shaders.nfsp` (~72 MB).
+Saída esperada: `spirv ok=4074 falhou=4` e o arquivo `fh2_shaders.nfsp` (~81 MB).
+
+A biblioteca leva um número de versão: a versão do app em que os shaders traduzidos mudaram pela última vez (`tools/xenos/versao_biblioteca.txt`). Se a do aparelho for mais antiga que a do app, o launcher avisa ao tocar em Jogar; ainda dá para jogar com ela. Quem altera os shaders só precisa aumentar o `versionName` do app: o `biblioteca.sh` grava o número novo, e o build do APK para se isso for esquecido.
 
 > **Importante:** esta biblioteca é feita a partir dos seus arquivos do jogo. Não compartilhe nem commite.
 
@@ -111,7 +113,7 @@ Depois rebuild para a biblioteca completa:
 tools/xenos/biblioteca.sh
 ```
 
-Conferência (valores de referência em `app/out/shaders_fh2/versoes.txt`): `contenedores=4142`, `hlsl=4078`, `spirv ok=4074 falhou=4`, `sueltos=42`, `nfsp_bytes=75497272`.
+Conferência (valores de referência em `app/out/shaders_fh2/versoes.txt`): `contenedores=4142`, `hlsl=4078`, `spirv ok=4074 falhou=4`, `sueltos=42`, `nfsp_bytes=84452896`.
 
 ## 8. Build do Android APK
 

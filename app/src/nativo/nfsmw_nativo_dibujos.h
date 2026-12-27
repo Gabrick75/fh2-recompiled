@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <map>
 #include <vector>
 
 namespace rex::memory {
@@ -60,6 +61,18 @@ inline VkFormat FormatoHostDestinoColor(uint32_t formato) {
 }
 
 // Image of a render target or a texture, in a host format.
+// fh2_nativo_perfil_pases_s: one render pass of the profiled frame, filled in as it is recorded.
+struct PerfilPase {
+  uint32_t color = 0, profundidad = 0;   // RB_COLOR0_INFO and RB_DEPTH_INFO bits of the key (EDRAM base and format)
+  uint32_t colores = 0;                  // color attachments
+  uint32_t pitch = 0, ancho = 0, alto = 0;  // guest pitch; host render area
+  uint32_t borrados = 0;                 // attachments cleared by the pass (bits)
+  uint32_t dibujos = 0, sin_ps = 0;
+  uint64_t indices = 0, indices_sin_ps = 0;
+  uint64_t ns = 0;
+  std::map<uint32_t, std::pair<uint32_t, uint64_t>> shaders;  // VS << 16 | PS: draws, indices
+};
+
 struct ImagenNativa {
   VkImage imagen = VK_NULL_HANDLE;
   // Only if the image has its own dedicated allocation. Images from the texture pool leave this NULL on
@@ -188,6 +201,12 @@ class ContextoDestinos {
   // Render targets already in GENERAL. May record commands: call outside a pass.
   virtual ImagenNativa* DestinoColor(uint32_t base, uint32_t formato, uint32_t pitch) = 0;
   virtual ImagenNativa* DestinoProfundidad(uint32_t base, uint32_t formato, uint32_t pitch) = 0;
+  // fh2_nativo_limpiezas: holds a clear of the whole target (one of the two above returned it) for the next pass on it.
+  // False if held clears are off.
+  virtual bool DiferirBorrado(ImagenNativa& imagen, const VkClearValue& valor) {
+    (void)imagen, (void)valor;
+    return false;
+  }
   // Texture resolved by C2 at that physical address, or nullptr.
   virtual const ImagenNativa* TexturaResuelta(uint32_t direccion) = 0;
   // FH2: a depth resolve seen as 8_8_8_8 (raw depth and stencil bits), or nullptr.
@@ -241,6 +260,10 @@ class ContextoDestinos {
   virtual bool EsperarGpuDelTodo() = 0;
   // GPU timestamp: whatever is recorded from here counts toward that category.
   virtual void MarcarGpu(uint32_t categoria) = 0;
+  // Right after the mark of a pass: where to describe it, or nullptr if this frame is not profiled.
+  virtual PerfilPase* PerfilDePase() { return nullptr; }
+  // fh2_nativo_perfil_dibujos: every draw of the profiled frame gets its own entry.
+  virtual bool PerfilPorDibujo() const { return false; }
   // Host occlusion query for the game's open one, inside the open pass. Returns its index, or UINT32_MAX
   // if no game query is open or there is no room left. End it before closing the pass.
   virtual uint32_t EmpezarConsultaOclusion() = 0;
@@ -403,6 +426,26 @@ class DibujosVulkan {
     (void)imagen;
     (void)color;
     (void)area;
+    return false;
+  }
+  // fh2_nativo_copias_en_pase. Whether the scaled resolve copy can be drawn into an image of this format (its pipeline
+  // is created here), and the copy itself: `area` of `destino` drawn by one triangle that reads the set's image, in a
+  // pass that neither loads nor clears. `layout` is the pipeline layout both were made with. False if it could not.
+  virtual bool CopiaEnPasePosible(VkFormat formato, VkPipelineLayout layout) {
+    (void)formato;
+    (void)layout;
+    return false;
+  }
+  virtual bool CopiarColorEnPase(VkCommandBuffer comandos, const ImagenNativa& destino, const VkRect2D& area,
+                                 VkPipelineLayout layout, VkDescriptorSet conjunto, const void* constantes,
+                                 uint32_t bytes_constantes) {
+    (void)comandos;
+    (void)destino;
+    (void)area;
+    (void)layout;
+    (void)conjunto;
+    (void)constantes;
+    (void)bytes_constantes;
     return false;
   }
   // Right before submitting: closes the pass and publishes the upload buffer.

@@ -3633,13 +3633,6 @@ REX_HOOK_RAW(sub_82471C40) {
   }
   __imp__sub_82471C40(ctx, base);
 }
-REX_EXTERN(__imp__sub_824722E8);
-REX_HOOK_RAW(sub_824722E8) {
-  if (REXCVAR_GET(fh2_censo)) {
-    Count(408, ctx, base);
-  }
-  __imp__sub_824722E8(ctx, base);
-}
 REX_EXTERN(__imp__sub_82472AE8);
 REX_HOOK_RAW(sub_82472AE8) {
   if (REXCVAR_GET(fh2_censo)) {

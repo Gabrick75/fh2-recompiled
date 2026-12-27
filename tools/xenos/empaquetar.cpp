@@ -3,7 +3,7 @@
 // shaders/nfsmw_empaquetar.cpp (GPL-3.0); FH2's containers are already in the 2008 format, so nothing is converted.
 // Containers without a valid SPIR-V (translation or DXC rejected them) are left out and counted.
 //
-//   empaquetar <containers folder> <spirv folder> <new output file>
+//   empaquetar <containers folder> <spirv folder> <version, as 0.5.1> <new output file>
 #include "nfsmw_shader_library.h"
 
 #include <algorithm>
@@ -24,8 +24,11 @@ static std::vector<uint8_t> Leer(const fs::path& ruta) {
 }
 
 int main(int argc, char** argv) try {
-  if (argc != 4) throw std::runtime_error("Uso: empaquetar <contenedores> <spirv validados> <salida nueva>");
-  const fs::path originales = argv[1], compilados = argv[2], salida = argv[3];
+  if (argc != 5) throw std::runtime_error("Uso: empaquetar <contenedores> <spirv validados> <version> <salida nueva>");
+  unsigned mayor = 0, menor = 0, parche = 0;
+  if (std::sscanf(argv[3], "%u.%u.%u", &mayor, &menor, &parche) != 3 || mayor > 5 || menor > 99 || parche > 99)
+    throw std::runtime_error("Version no valida (tres numeros, como 0.5.1)");
+  const fs::path originales = argv[1], compilados = argv[2], salida = argv[4];
   if (fs::exists(salida)) throw std::runtime_error("La salida ya existe");
   std::vector<fs::path> rutas;
   size_t sin_spirv = 0;
@@ -49,7 +52,7 @@ int main(int argc, char** argv) try {
                         uint32_t(spv[i + 3]) << 24);
     shaders.push_back(std::move(s));
   }
-  auto paquete = nfsmw::native::EmpaquetarShaders(std::move(shaders));
+  auto paquete = nfsmw::native::EmpaquetarShaders(std::move(shaders), mayor * 10000 + menor * 100 + parche);
   nfsmw::native::BibliotecaShaders biblioteca;
   biblioteca.Cargar(paquete);
   for (const auto& ruta : rutas)

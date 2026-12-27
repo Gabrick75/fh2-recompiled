@@ -30,6 +30,7 @@
 //   equivalent.
 
 #include "nfsmw_nativo_dibujos.h"
+#include "shaders/fh2_copia_escala_spv.h"
 #include "nfsmw_esperas_tiron.h"
 
 #include "nfsmw_nativo_vertices_dedupe.h"
@@ -252,6 +253,35 @@ REXCVAR_DEFINE_INT32(fh2_nativo_envio_parcial, 250, "FH2",
                      "off)")
     .range(0, 100000)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// The parameters of the direct vertex fetches and the input remaps as specialization constants (shader_common.h,
+// g_Fh2Fijos): the driver drops the per-vertex decoder. Needs a shader library built with it; an older one ignores it.
+REXCVAR_DEFINE_BOOL(fh2_nativo_elementos_fijos, true, "FH2",
+                    "Native renderer: vertex fetch formats fixed in the pipelines instead of decoded per vertex");
+REXCVAR_DEFINE_INT32(fh2_nativo_elementos_fijos_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_elementos_fijos every N seconds (0 = off)");
+// The booleans the pixel shaders branch on (the paint's headlight, background map, static cube map...) as a
+// specialization constant (shader_common.h, g_Fh2Booleanos): the driver only keeps the paths the draw takes. Same
+// need of the new library. One pipeline per combination the game uses.
+REXCVAR_DEFINE_BOOL(fh2_nativo_booleanos_fijos, true, "FH2",
+                    "Native renderer: the game's shader switches fixed in the pipelines instead of tested per pixel");
+REXCVAR_DEFINE_INT32(fh2_nativo_booleanos_fijos_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_booleanos_fijos every N seconds (0 = off)");
+// What the pipeline can take for granted (shader_common.h, g_Fh2Atajos): exponent adjust 0 in all the draw's textures, and
+// the cube maps' size from the shared constants.
+REXCVAR_DEFINE_BOOL(fh2_nativo_atajos, true, "FH2",
+                    "Native renderer: skip the texture exponent when it is 0 and the per-pixel cube map size query");
+REXCVAR_DEFINE_INT32(fh2_nativo_atajos_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_atajos every N seconds (0 = off)");
+// The game clears its targets with a rectangle (ClearF): ~20 a frame, each one opening a pass of its own that loads the
+// old image from memory only to overwrite it. The ones that cover the whole target become a held clear
+// (fh2_nativo_borrados_diferidos): the next pass starts from loadOp = CLEAR and loads nothing.
+// Off: +5 % on the PC, but on the S23 (Turnip, MSAA 4x) -15 % with the clear in the pass and no change with it outside
+// (fh2_nativo_limpiezas_en_pase).
+REXCVAR_DEFINE_BOOL(fh2_nativo_limpiezas, false, "FH2",
+                    "Native renderer: the rectangles the game clears a whole target with are done as real clears "
+                    "(false = drawn)");
+REXCVAR_DEFINE_INT32(fh2_nativo_limpiezas_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_limpiezas every N seconds (0 = off)");
 REXCVAR_DEFINE_INT32(fh2_nativo_omitir_categorias, 0, "FH2",
                      "Native renderer (FPS test): bit mask of pass categories whose draws are skipped: 1 others, "
                      "4 scene (1280 with depth), 8 reflection (640), 16 cube and blur (320), 32 smaller, 256 1280 "
@@ -1200,6 +1230,8 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_diag_luces, false, "FH2",
 #if defined(FH2_RECOMP)
 REXCVAR_DECLARE(double, fh2_mundo_grama);  // app/src/fh2_mundo.cpp
 REXCVAR_DECLARE(double, fh2_mundo_multidao);
+REXCVAR_DECLARE(int32_t, fh2_mundo_multidao_alternar_s);
+extern std::atomic<bool> g_fh2_multidao_apagada;
 #endif
 REXCVAR_DEFINE_BOOL(fh2_nativo_diag_elementos, false, "FH2",
                     "Native renderer (debug): log each declared vertex element's fetch as the D3D patched it (format, "
@@ -1477,6 +1509,9 @@ constexpr uint32_t kPalabraInvTamano = 90;
 // float4.
 constexpr uint32_t kSpecConstantesUbo = uint32_t(1) << 8;
 // Internal bit of the pipeline key that no shader reads: the bright pass (PS n137, container
+// The rectangle FH2's ClearF draws: position in pixels, and the color as it comes.
+constexpr uint64_t kHuellaLimpiezaVs = 0x9F631C7F8838BB36ull;
+constexpr uint64_t kHuellaLimpiezaPs = 0x4D4119EEE40974A4ull;
 // kHuellaBrightPass = p_000094) uses the nfsmw_resplandor_cielo variant: natural
 // (p_000094_resplandor_energia.hlsl) or soft (p_000094_resplandor_suave.hlsl).
 // The shaders take 1/texture size from the shared constants (SPEC_CONSTANT_INV_TAMANO_TEX in XenosRecomp)
@@ -2291,8 +2326,24 @@ struct EntradaVertices {
   // Locations whose input comes in k_10_11_11 (bit L) and signed (bit 16 + L): specialization constant 1, carried
   // in the pipeline key's "relleno" word.
   uint32_t fh2_entradas_1011 = 0;
+  // fh2_nativo_elementos_fijos: per declared element, the words the direct fetches read from the shared constants
+  // (FH2_COMPARTIDA_ELEMENTOS, _SWIZZLES), and the fingerprint of the input with them and the remaps in it: the
+  // pipeline key takes it instead of huella and the pipeline gets them as specialization constants.
+  uint32_t fh2_n_elementos = 0;
+  std::array<std::array<uint32_t, 3>, 32> fh2_elementos{};
+  uint64_t fh2_huella_fija = 0;
 #endif
 };
+
+#if defined(FH2_RECOMP)
+// A declared vertex element as the D3D patched its fetch (three words of the microcode), as the shaders take it.
+std::array<uint32_t, 3> Fh2PalabrasElemento(uint32_t d0, uint32_t d1, uint32_t d2) {
+  const uint32_t constante = ((d0 >> 20) & 0x1F) * 3 + ((d0 >> 25) & 0x3);
+  const uint32_t banderas = ((d1 >> 12) & 0x1) | (((d1 >> 13) & 0x1) << 1) | (((d1 >> 14) & 0x1) << 2);
+  return {constante | (((d1 >> 16) & 0x3F) << 8) | (banderas << 16) | (((d1 >> 24) & 0x3F) << 24),
+          (d2 & 0xFF) | (uint32_t(int32_t(d2 << 1) >> 9) << 8), d1 & 0xFFF};
+}
+#endif
 
 // Copy of the SPIR-V without the writes to the color targets (output variables with Location 0..3).
 // Returns empty if the module cannot be walked or there was nothing to remove.
@@ -2489,6 +2540,13 @@ struct RegistroPipeline {
   uint32_t n_enlaces = 0;
   AtributoRegistro atributos[kMaxAtributos] = {};
   uint32_t zancadas[kMaxEnlaces] = {};
+#if defined(FH2_RECOMP)
+  // fh2_nativo_elementos_fijos: what goes into the pipeline's specialization constants (EntradaVertices).
+  uint32_t fijos = 0;
+  uint32_t n_elementos = 0;
+  uint32_t elementos[32][3] = {};
+  uint32_t remapeos[22] = {};
+#endif
 };
 static_assert(std::has_unique_object_representations_v<RegistroPipeline>,
               "RegistroPipeline se guarda en disco byte a byte: sin relleno implicito");
@@ -2572,6 +2630,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     PararEscritorCache();  // writes whatever is still pending
     for (auto& [clave, par] : pipelines_) {
       dfn_.vkDestroyPipeline(device_, par.second, nullptr);
+    }
+    for (auto& [formato, pipeline] : pipelines_copia_) {
+      if (pipeline != VK_NULL_HANDLE) dfn_.vkDestroyPipeline(device_, pipeline, nullptr);
     }
     if (cache_pipelines_ != VK_NULL_HANDLE) {
       destruir_cache_(device_, cache_pipelines_, nullptr);
@@ -2702,6 +2763,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                 spirv_13_ ? "convertido a 1.3 (Vulkan 1.1)" : "1.5 tal cual");
     copiar_imagen_ = reinterpret_cast<FnCopiarImagen>(
         dispositivo_->vulkan_instance()->functions().vkGetDeviceProcAddr(device_, "vkCmdCopyImage"));
+    resolver_imagen_ = reinterpret_cast<PFN_vkCmdResolveImage>(
+        dispositivo_->vulkan_instance()->functions().vkGetDeviceProcAddr(device_, "vkCmdResolveImage"));
     CargarCachePipelines();
     CargarEstadoDinamico();  // dynamic state phases 1 and 2
     if (!CrearSubida() || !CrearDescriptores()) {
@@ -3946,6 +4009,23 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                                                      3 * alineacion_ubo_
                                                : 0);
     if (necesarios > kTamanoSubida) {
+#if defined(FH2_RECOMP)
+      // The garage light on Mali: VS n398 is refused here once per frame, never on Adreno. What makes it that big.
+      static uint32_t avisos_13 = 0;
+      if (avisos_13 < 12) {
+        ++avisos_13;
+        REXLOG_INFO("[fh2 nativo] causa 13: VS n{} PS n{} tipo {} fuente {} cuenta {} vmin {} vmax {} desplazamiento {} "
+                    "indices32 {} reinicio {} DMA {:08X}/{:08X}; {} bytes: vertices {} indices {} buscas {} texturas {} "
+                    "hueco {}",
+                    p.vs->numero, ps ? int(ps->numero) : -1, tipo, fuente, cuenta, vmin, vmax, desplazamiento, indices32,
+                    reinicio, r[gr::XE_GPU_REG_VGT_DMA_BASE], r[gr::XE_GPU_REG_VGT_DMA_SIZE], necesarios, bytes_vertices,
+                    bytes_indices, bytes_buscas_fh2, bytes_texturas, hueco_base_cero);
+        for (const EnlaceVertices& enlace : entrada->enlaces) {
+          REXLOG_INFO("[fh2 nativo] causa 13:   ranura {} zancada {} fetch {:08X} {:08X}", enlace.ranura, enlace.zancada,
+                      r[kRegFetch + enlace.ranura * 2], r[kRegFetch + enlace.ranura * 2 + 1]);
+        }
+      }
+#endif
       return Rechazar(13, "dibujo mayor que el bufer de subida");
     }
     bytes_buscas_fh2_total_ += bytes_buscas_fh2;
@@ -3976,6 +4056,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         return Rechazar(14, "buscas mayores que su zona transitoria");
       }
     }
+#if defined(FH2_RECOMP)
+    if ((control_profundidad & 0x1) && claves[4]) {
+      Fh2AnotarStencil(claves[4]);
+    }
+    if (tipo == 8 && cuenta == 3 && !con_sesgo && Fh2Limpiezas() &&
+        Fh2LimpiezaComoBorrado(r, p, ps, *entrada, origenes, claves, pitch, fh2_limpieza_4x, mascaras,
+                               control_profundidad)) {
+      return Fh2DiagSalida(p, __LINE__, true);
+    }
+#endif
     // fh2_nativo_vertices_sin_espera: a vertex shader that samples needs everything written before it visible to the
     // vertex stage, which the passes' dependencies no longer give. The barrier goes outside a pass: one opened
     // without it closes here and the draw reopens it below.
@@ -4287,9 +4377,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         const uint32_t d0 = parcheado[i], d1 = parcheado[i + 1], d2 = parcheado[i + 2];
         const uint32_t constante = ((d0 >> 20) & 0x1F) * 3 + ((d0 >> 25) & 0x3);
         const uint32_t banderas = ((d1 >> 12) & 0x1) | (((d1 >> 13) & 0x1) << 1) | (((d1 >> 14) & 0x1) << 2);
-        w[0] = constante | (((d1 >> 16) & 0x3F) << 8) | (banderas << 16) | (((d1 >> 24) & 0x3F) << 24);
-        w[1] = (d2 & 0xFF) | (uint32_t(int32_t(d2 << 1) >> 9) << 8);
-        compartidas[kPalabraFh2Swizzles + e] = d1 & 0xFFF;  // the swizzle the D3D patched (fh2SwizzleElemento)
+        const auto palabras_elemento = Fh2PalabrasElemento(d0, d1, d2);
+        w[0] = palabras_elemento[0];
+        w[1] = palabras_elemento[1];
+        compartidas[kPalabraFh2Swizzles + e] = palabras_elemento[2];  // fh2SwizzleElemento
         // Diagnostic (once per VS): the element's fetch as the D3D patched it, swizzle included; the translated
         // shader applies the container's own swizzle to these direct fetches (fh2BuscaElemento).
         static std::set<uint64_t> vistos_elementos;
@@ -4684,6 +4775,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     clave.vs = p.vs->numero + 1;
     clave.ps = ps ? ps->numero + 1 : 0;  // 0: mode 5, no fragment stage
     clave.entrada = entrada->huella;
+#if defined(FH2_RECOMP)
+    if (Fh2ElementosFijos() && entrada->fh2_huella_fija) {
+      clave.entrada = entrada->fh2_huella_fija;
+    }
+#endif
     clave.topologia = uint32_t(topologia);
     if (usar_ubo_) {
       especializacion |= kSpecConstantesUbo;  // the shaders read from set 4
@@ -4764,6 +4860,20 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // count; the old prewarm list is cleanly rejected by its record-size check and rewarmed.
     clave.muestras = muestras_pase_;
     clave.muestras_reserva = a2c_real ? 1u : 0u;  // bit 0: alphaToCoverageEnable
+    // Bits 1-17: the shader's booleans (g_Fh2Booleanos' bits 0-16); bit 31: they are fixed.
+    if (ps && ps->fh2_booleanos && Fh2BooleanosFijos()) {
+      const uint32_t* b = compartidas + kPalabraFh2Booleanos;
+      const uint32_t valor = (b[128 / 32] & 0xFFFF) | (((b[228 / 32] >> (228 % 32)) & 1) << 16);
+      clave.muestras_reserva |= 0x80000000u | ((valor & ps->fh2_booleanos) << 1);
+    }
+    // Bits 29-30: g_Fh2Atajos' bits 1 (cube map size) and 0 (no texture has an exponent).
+    if (ps && ps->fh2_atajos && Fh2Atajos()) {
+      uint32_t exponentes = 0;
+      for (const SamplerShader& sampler : ps->samplers) {
+        if (sampler.registro < 16) exponentes |= compartidas[kPalabraFh2ExpAjuste + sampler.registro];
+      }
+      clave.muestras_reserva |= (inv_tamano_tex_ ? 0x20000000u : 0u) | (exponentes ? 0u : 0x40000000u);
+    }
 #endif
     std::copy(std::begin(pase_formatos_), std::end(pase_formatos_), std::begin(clave.formatos));
     static constexpr uint32_t kMezcla[4] = {
@@ -5262,6 +5372,28 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                       : cuenta;
       ++dibujos_por_categoria_[categoria];
       triangulos_por_categoria_[categoria] += vertices_dibujo / 3;
+      if (perfil_pase_) {
+        if (perfil_pase_->dibujos && contexto_->PerfilPorDibujo()) {
+          const PerfilPase pase = *perfil_pase_;
+          contexto_->MarcarGpu(categoria_pase_);
+          perfil_pase_ = contexto_->PerfilDePase();
+          perfil_pase_->color = pase.color;
+          perfil_pase_->profundidad = pase.profundidad;
+          perfil_pase_->colores = pase.colores;
+          perfil_pase_->pitch = pase.pitch;
+          perfil_pase_->ancho = pase.ancho;
+          perfil_pase_->alto = pase.alto;
+        }
+        ++perfil_pase_->dibujos;
+        perfil_pase_->indices += vertices_dibujo;
+        if (!ps) {
+          ++perfil_pase_->sin_ps;
+          perfil_pase_->indices_sin_ps += vertices_dibujo;
+        }
+        auto& s = perfil_pase_->shaders[uint32_t(p.vs->numero) << 16 | (ps ? uint32_t(ps->numero) : 0xFFFFu)];
+        ++s.first;
+        s.second += vertices_dibujo;
+      }
     }
     // In the diagnostic frame, one query per draw with its pixel shader.
     // The diagnostic window is decided by the context, at the Swap. With the diagnostic off (the normal
@@ -6391,6 +6523,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       }
       const uint32_t categoria_cerrada = categoria_pase_;
       pase_activo_ = false;
+      perfil_pase_ = nullptr;
       // Just in case. A pending sky with the pass already closed cannot be recorded; it is counted so it
       // shows up in the report instead of disappearing silently.
       if (cielo_pendiente_) {
@@ -6492,6 +6625,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     ++epoca_subida_;
     ++fotograma_;
 #if defined(FH2_RECOMP)
+    if (const int32_t s = REXCVAR_GET(fh2_mundo_multidao_alternar_s); s > 0 && fh2_sin_multidao_) {
+      g_fh2_multidao_apagada = Fh2Alternar(fh2_multidao_, true, s, "multidao");
+    }
     fh2_diag_textura_ = uint32_t(std::strtoul(REXCVAR_GET(fh2_nativo_diag_textura).c_str(), nullptr, 16));
 #endif
     CerrarFotogramaDeLaGuardiaDelCielo();
@@ -7087,8 +7223,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
            img.formato == VK_FORMAT_X8_D24_UNORM_PACK32;
   }
 
-  // A pass with nothing in it, only to resolve the multisample image into the target's: the same render pass and the
-  // same resolve the MSAA passes use.
+  // Resolves the multisample image into the target's outside the pass that drew it. Color goes with vkCmdResolveImage:
+  // with an empty pass, Qualcomm's driver (0x802A4001, S23) sometimes left the image as it was and the frame came out
+  // black but for the HUD. Depth has no such command: a pass with nothing in it, with the resolve the MSAA passes use.
   void ResolverMs(ImagenNativa& img) {
     if (!img.ms_sin_resolver) {
       return;
@@ -7097,6 +7234,25 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     TerminarPase();  // a pass cannot be opened inside another
     const VkCommandBuffer cmd = contexto_->ComandosTrabajo();
     const bool profundidad = EsProfundidadMs(img);
+    ++(profundidad ? ms_resueltas_aparte_prof_ : ms_resueltas_aparte_color_);
+    if (cmd && !profundidad && resolver_imagen_ && img.ms_imagen != VK_NULL_HANDLE) {
+      VkMemoryBarrier antes{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+      antes.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+      antes.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+      dfn_.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &antes, 0,
+                                nullptr, 0, nullptr);
+      VkImageResolve region{};
+      region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.extent = {img.ancho, img.alto, 1};
+      resolver_imagen_(cmd, img.ms_imagen, VK_IMAGE_LAYOUT_GENERAL, img.imagen, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+      VkMemoryBarrier despues{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+      despues.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      despues.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+      dfn_.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &despues,
+                                0, nullptr, 0, nullptr);
+      return;
+    }
     const uint32_t sitio = profundidad ? 4 : 0;
     uint32_t formatos[5] = {};
     formatos[sitio] = uint32_t(img.formato);
@@ -7223,6 +7379,123 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     inicio.pClearValues = &borrado;
     dfn_.vkCmdBeginRenderPass(comandos, &inicio, VK_SUBPASS_CONTENTS_INLINE);
     dfn_.vkCmdEndRenderPass(comandos);
+    return true;
+  }
+
+  // fh2_nativo_copias_en_pase (see the cvar in nfsmw_nativo_destinos.cpp).
+  bool CopiaEnPasePosible(VkFormat formato, VkPipelineLayout layout) override {
+    const auto it = pipelines_copia_.find(formato);
+    if (it != pipelines_copia_.end()) {
+      return it->second != VK_NULL_HANDLE;
+    }
+    VkPipeline& pipeline = pipelines_copia_[formato];
+    pipeline = CrearPipelineCopia(formato, layout);
+    REXLOG_INFO("[fh2 nativo] copias en pase: pipeline para el formato {}: {}", uint32_t(formato),
+                pipeline != VK_NULL_HANDLE ? "creado" : "NO se pudo, sigue el compute");
+    return pipeline != VK_NULL_HANDLE;
+  }
+
+  VkPipeline CrearPipelineCopia(VkFormat formato, VkPipelineLayout layout) {
+    const uint32_t formatos[5] = {uint32_t(formato), 0, 0, 0, 0};
+    const VkRenderPass pase = PaseDe(formatos, kCargaIgnorar);
+    if (pase == VK_NULL_HANDLE) {
+      return VK_NULL_HANDLE;
+    }
+    VkShaderModule modulos[2] = {};
+    const uint32_t* codigos[2] = {kFh2CopiaEscalaVs, kFh2CopiaEscalaPs};
+    const size_t bytes[2] = {sizeof(kFh2CopiaEscalaVs), sizeof(kFh2CopiaEscalaPs)};
+    VkPipelineShaderStageCreateInfo etapas[2]{};
+    bool bien = true;
+    for (uint32_t i = 0; i < 2; ++i) {
+      VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+      info.codeSize = bytes[i];
+      info.pCode = codigos[i];
+      bien = bien && dfn_.vkCreateShaderModule(device_, &info, nullptr, &modulos[i]) == VK_SUCCESS;
+      etapas[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+      etapas[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+      etapas[i].module = modulos[i];
+      etapas[i].pName = "main";
+    }
+    VkPipelineVertexInputStateCreateInfo vertices{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ensamblado{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    ensamblado.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo ventana{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    ventana.viewportCount = 1;
+    ventana.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rasterizado{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    rasterizado.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterizado.cullMode = VK_CULL_MODE_NONE;
+    rasterizado.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo muestras{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    muestras.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState adjunto{};
+    adjunto.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                             VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo mezcla{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    mezcla.attachmentCount = 1;
+    mezcla.pAttachments = &adjunto;
+    const VkDynamicState dinamicos[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dinamico{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dinamico.dynamicStateCount = 2;
+    dinamico.pDynamicStates = dinamicos;
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.stageCount = 2;
+    info.pStages = etapas;
+    info.pVertexInputState = &vertices;
+    info.pInputAssemblyState = &ensamblado;
+    info.pViewportState = &ventana;
+    info.pRasterizationState = &rasterizado;
+    info.pMultisampleState = &muestras;
+    info.pColorBlendState = &mezcla;
+    info.pDynamicState = &dinamico;
+    info.layout = layout;
+    info.renderPass = pase;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (bien && dfn_.vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
+      pipeline = VK_NULL_HANDLE;
+    }
+    for (VkShaderModule modulo : modulos) {
+      if (modulo != VK_NULL_HANDLE) dfn_.vkDestroyShaderModule(device_, modulo, nullptr);
+    }
+    return pipeline;
+  }
+
+  bool CopiarColorEnPase(VkCommandBuffer comandos, const ImagenNativa& destino, const VkRect2D& area,
+                         VkPipelineLayout layout, VkDescriptorSet conjunto, const void* constantes,
+                         uint32_t bytes_constantes) override {
+    if (comandos == VK_NULL_HANDLE || destino.vista == VK_NULL_HANDLE || !area.extent.width || !area.extent.height ||
+        area.offset.x < 0 || area.offset.y < 0 || uint32_t(area.offset.x) + area.extent.width > destino.ancho ||
+        uint32_t(area.offset.y) + area.extent.height > destino.alto || !CopiaEnPasePosible(destino.formato, layout)) {
+      return false;
+    }
+    TerminarPase();  // a pass cannot be opened inside another
+    const uint32_t formatos[5] = {uint32_t(destino.formato), 0, 0, 0, 0};
+    const VkRenderPass pase = PaseDe(formatos, kCargaIgnorar);  // every pixel of the render area is written
+    std::array<VkImageView, 5> vistas{};
+    vistas[0] = destino.vista;
+    const VkFramebuffer framebuffer =
+        pase ? FramebufferDe(pase, vistas, destino.ancho, destino.alto) : VK_NULL_HANDLE;
+    if (framebuffer == VK_NULL_HANDLE) {
+      return false;
+    }
+    VkRenderPassBeginInfo inicio{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    inicio.renderPass = pase;
+    inicio.framebuffer = framebuffer;
+    inicio.renderArea = area;
+    dfn_.vkCmdBeginRenderPass(comandos, &inicio, VK_SUBPASS_CONTENTS_INLINE);
+    dfn_.vkCmdBindPipeline(comandos, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_copia_[destino.formato]);
+    dfn_.vkCmdBindDescriptorSets(comandos, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &conjunto, 0, nullptr);
+    dfn_.vkCmdPushConstants(comandos, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes_constantes, constantes);
+    const VkViewport ventana{0.0f, 0.0f, float(destino.ancho), float(destino.alto), 0.0f, 1.0f};
+    dfn_.vkCmdSetViewport(comandos, 0, 1, &ventana);
+    dfn_.vkCmdSetScissor(comandos, 0, 1, &area);
+    dfn_.vkCmdDraw(comandos, 3, 1, 0, 0);
+    dfn_.vkCmdEndRenderPass(comandos);
+    // The game's pipeline, sets and dynamic state are no longer what this buffer has: the next draw sets them all, as
+    // in a new buffer (Dibujar).
+    grabacion_generacion_ = UINT64_MAX;
+    pipeline_enlazado_ = VK_NULL_HANDLE;
+    sets_enlazados_ = false;
     return true;
   }
 
@@ -9259,12 +9532,19 @@ class DibujosVulkanImpl final : public DibujosVulkan {
           c.avisos(), c.discrepancias(), cache_comprobar_ ? " (comprobando)" : "");
     }
 #if defined(FH2_RECOMP)
+    if (fh2_limpiezas_enteras_ || fh2_limpiezas_parciales_) {
+      NFSMW_INFORME_ANILLO("[fh2 nativo] limpiezas del juego hechas como borrado: {} enteras, {} en parte (de {} "
+                           "fotogramas)",
+                           fh2_limpiezas_enteras_, fh2_limpiezas_parciales_, fotograma_);
+    }
     // fh2_nativo_msaa: totals since the start.
     if (msaa_pases_ || msaa_fallos_) {
       NFSMW_INFORME_ANILLO("[fh2 nativo] MSAA: {} pases multimuestra ({} de ellos cargan lo anterior), {} a 1x por "
                            "cargar lo anterior sin muestras guardadas, {} fallos (1x para la sesion); {} imagenes "
-                           "multimuestra borradas fuera del pase antes de su loadOp = CLEAR",
-                           msaa_pases_, msaa_continuados_, msaa_sin_borrado_, msaa_fallos_, msaa_borrados_enteros_);
+                           "multimuestra borradas fuera del pase antes de su loadOp = CLEAR; resueltas aparte: {} de color, "
+                           "{} de profundidad",
+                           msaa_pases_, msaa_continuados_, msaa_sin_borrado_, msaa_fallos_, msaa_borrados_enteros_,
+                           ms_resueltas_aparte_color_, ms_resueltas_aparte_prof_);
     }
 #endif
 
@@ -10417,6 +10697,192 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return m.siguiente < m.capacidad ? m.siguiente++ : 0;
   }
 
+#if defined(FH2_RECOMP)
+  // fh2_nativo_elementos_fijos, or its state in this window of the measurement (fh2_nativo_elementos_fijos_alternar_s).
+  bool Fh2ElementosFijos() {
+    if (fh2_fijos_fotograma_ != fotograma_) {
+      fh2_fijos_fotograma_ = fotograma_;
+      const int32_t alternar = REXCVAR_GET(fh2_nativo_elementos_fijos_alternar_s);
+      bool fijos = REXCVAR_GET(fh2_nativo_elementos_fijos);
+      if (alternar > 0) {
+        const auto ahora = std::chrono::steady_clock::now();
+        const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(ahora - fh2_fijos_inicio_).count();
+        fijos = (segundos / alternar) % 2 == 1;
+        if (fijos != fh2_fijos_) {
+          const double s = std::chrono::duration<double>(ahora - fh2_fijos_cambio_).count();
+          REXLOG_INFO("[fh2 nativo] elementos fijos A/B: {} {:.2f} fps", fh2_fijos_ ? "FIJOS" : "GENERICOS",
+                      double(fotograma_ - fh2_fijos_desde_) / std::max(s, 1e-3));
+          fh2_fijos_cambio_ = ahora;
+          fh2_fijos_desde_ = fotograma_;
+        }
+      }
+      fh2_fijos_ = fijos;
+    }
+    return fh2_fijos_;
+  }
+
+  // An option, or its state in this window of its measurement (switched every `alternar` seconds, fps in the log).
+  struct Fh2Alternado {
+    bool valor = true;
+    uint64_t fotograma = UINT64_MAX, desde = 0;
+    std::chrono::steady_clock::time_point cambio = std::chrono::steady_clock::now();
+    double cpu_anillo = 0, cpu_proceso = 0;  // ms, when the window began
+  };
+  bool Fh2Alternar(Fh2Alternado& a, bool opcion, int32_t alternar, const char* nombre) {
+    if (a.fotograma != fotograma_) {
+      a.fotograma = fotograma_;
+      if (alternar > 0) {
+        const auto ahora = std::chrono::steady_clock::now();
+        const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(ahora - fh2_fijos_inicio_).count();
+        opcion = (segundos / alternar) % 2 == 1;
+        if (opcion != a.valor) {
+          const double s = std::chrono::duration<double>(ahora - a.cambio).count();
+          // CPU time per frame, of this thread (the ring) and of the whole game: unlike the fps, it does not depend on
+          // what limits the frame.
+          const auto cpu_ms = [](clockid_t reloj) {
+            timespec t{};
+            clock_gettime(reloj, &t);
+            return double(t.tv_sec) * 1e3 + double(t.tv_nsec) * 1e-6;
+          };
+          const double anillo = cpu_ms(CLOCK_THREAD_CPUTIME_ID), proceso = cpu_ms(CLOCK_PROCESS_CPUTIME_ID);
+          const double n = double(std::max<uint64_t>(fotograma_ - a.desde, 1));
+          REXLOG_INFO("[fh2 nativo] {} A/B: {} {:.2f} fps, CPU per frame: ring {:.2f} ms, game {:.2f} ms", nombre,
+                      a.valor ? "FIJOS" : "GENERICOS", double(fotograma_ - a.desde) / std::max(s, 1e-3),
+                      (anillo - a.cpu_anillo) / n, (proceso - a.cpu_proceso) / n);
+          a.cpu_anillo = anillo;
+          a.cpu_proceso = proceso;
+          a.cambio = ahora;
+          a.desde = fotograma_;
+        }
+      }
+      a.valor = opcion;
+    }
+    return a.valor;
+  }
+  bool Fh2BooleanosFijos() {
+    return Fh2Alternar(fh2_bool_, REXCVAR_GET(fh2_nativo_booleanos_fijos),
+                       REXCVAR_GET(fh2_nativo_booleanos_fijos_alternar_s), "booleanos fijos");
+  }
+  bool Fh2Limpiezas() {
+    return Fh2Alternar(fh2_limpiezas_, REXCVAR_GET(fh2_nativo_limpiezas), REXCVAR_GET(fh2_nativo_limpiezas_alternar_s),
+                       "limpiezas");
+  }
+  // Whether a draw has ever tested or written the stencil of that depth target (claves[4]).
+  bool Fh2StencilUsado(uint64_t clave) const {
+    return std::find(fh2_stencil_usados_.begin(), fh2_stencil_usados_.end(), clave & ~(uint64_t(1) << 15)) !=
+           fh2_stencil_usados_.end();
+  }
+  void Fh2AnotarStencil(uint64_t clave) {
+    if (clave != fh2_stencil_ultimo_) {
+      fh2_stencil_ultimo_ = clave;
+      if (!Fh2StencilUsado(clave)) fh2_stencil_usados_.push_back(clave & ~(uint64_t(1) << 15));
+    }
+  }
+
+  // fh2_nativo_limpiezas. True if the draw is one of the game's clears and all of it is now held in its targets: there
+  // is nothing left to draw. If only some of its targets can be held, those are and the rectangle is still drawn, which
+  // gives them the same values.
+  template <typename Origenes>
+  bool Fh2LimpiezaComoBorrado(const uint32_t* r, const PeticionDibujo& p, const EntradaShader* ps,
+                              const EntradaVertices& entrada, const Origenes& origenes, const uint64_t claves[5],
+                              uint32_t pitch, bool doble, uint32_t mascaras, uint32_t control) {
+    if (!p.vs || !p.vs->shader || p.vs->shader->huella != kHuellaLimpiezaVs || !pitch || oclusion_abierta_ ||
+        claves[1] || claves[2] || claves[3] || (r[gr::XE_GPU_REG_PA_CL_VTE_CNTL] & 0x3F) ||
+        r[gr::XE_GPU_REG_PA_SC_WINDOW_OFFSET]) {
+      return false;
+    }
+    if (claves[0] && (!ps || !ps->shader || ps->shader->huella != kHuellaLimpiezaPs || (mascaras & 0xF) != 0xF ||
+                      (r[gr::XE_GPU_REG_RB_BLENDCONTROL0] & 0x1FFF1FFF) != 0x00010001 ||
+                      ((r[gr::XE_GPU_REG_RB_COLORCONTROL] >> 3) & 0x1))) {
+      return false;
+    }
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, z = 0.0f;
+    VkClearValue color{};
+    bool con_posicion = false, con_color = false;
+    for (const AtributoVertices& a : entrada.atributos) {
+      const bool posicion = a.ubicacion == 0 && a.formato == VK_FORMAT_R32G32B32_SFLOAT;
+      if (!posicion && a.formato != VK_FORMAT_R32G32B32A32_SFLOAT) {
+        return false;
+      }
+      const auto& o = origenes[a.enlace];
+      const uint32_t zancada = entrada.enlaces[a.enlace].zancada, palabras = posicion ? 3 : 4;
+      if (!zancada || o.bytes < zancada * 3) {
+        return false;
+      }
+      for (uint32_t v = 0; v < o.bytes / zancada; ++v) {
+        float f[4] = {};
+        for (uint32_t k = 0; k < palabras; ++k) {
+          uint32_t palabra;
+          std::memcpy(&palabra, o.datos + v * zancada + a.offset + k * 4, 4);
+          f[k] = Flotante(xenos::GpuSwap(palabra, o.orden));
+        }
+        if (posicion) {
+          if (v && f[2] != z) return false;
+          x0 = std::min(x0, f[0]), x1 = std::max(x1, f[0]);
+          y0 = std::min(y0, f[1]), y1 = std::max(y1, f[1]);
+          z = f[2];
+          con_posicion = true;
+        } else {
+          if (v && std::memcmp(f, color.color.float32, sizeof(f)) != 0) return false;
+          std::memcpy(color.color.float32, f, sizeof(f));
+          con_color = true;
+        }
+      }
+    }
+    const uint32_t br = r[gr::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_BR], tl = r[gr::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_TL];
+    if (!con_posicion || (claves[0] && !con_color) || (tl & 0x3FFF3FFF)) {
+      return false;
+    }
+    const float factor = doble ? 2.0f : 1.0f;
+    // In pixels of the target: the edges fall on pixel centers.
+    const float ancho = std::min(x1 + 0.5f, float(br & 0x3FFF)) * factor;
+    const float alto = std::min(y1 + 0.5f, float((br >> 16) & 0x3FFF)) * factor;
+    if (x0 > 0.0f || y0 > 0.0f || ancho < float(pitch)) {
+      return false;
+    }
+    // Which aspects of the depth target it replaces.
+    bool profundidad = false;
+    VkClearValue lejos{};
+    if (claves[4]) {
+      const uint32_t ref = r[gr::XE_GPU_REG_RB_STENCILREFMASK];
+      const bool escribe_z = (control & 0x76) == 0x76;  // test and write on, always
+      const bool escribe_stencil = (control & 0x1) && ((control >> 8) & 0x7) == 7 && ((control >> 14) & 0x7) == 2 &&
+                                   ((ref >> 16) & 0xFF) == 0xFF;
+      profundidad = escribe_z && (escribe_stencil || (!(control & 0x1) && !Fh2StencilUsado(claves[4])));
+      lejos.depthStencil = {std::clamp(z, 0.0f, 1.0f), escribe_stencil ? ref & 0xFF : 0u};
+    }
+    if (!claves[0] && !profundidad) {
+      return false;
+    }
+    TerminarPase();
+    const auto cubre = [&](const ImagenNativa& img) {
+      const float filas = alto * float(img.ancho) / float(pitch);
+      const auto util = alto_util_.find(pitch);
+      return filas >= float(img.alto) ||
+             (area_util_ && util != alto_util_.end() && util->second &&
+              ((uint32_t(filas) + 63) & ~63u) >= util->second);  // rounded up as alto_util_ is
+    };
+    bool todo = true;
+    if (claves[0]) {
+      ImagenNativa* img = contexto_->DestinoColor(uint32_t(claves[0] >> 24) & 0xFFF, uint32_t(claves[0] >> 16) & 0xF,
+                                                  pitch);
+      todo = img && cubre(*img) && contexto_->DiferirBorrado(*img, color) && todo;
+    }
+    if (claves[4]) {
+      ImagenNativa* img = profundidad ? contexto_->DestinoProfundidad(uint32_t(claves[4] >> 24) & 0xFFF,
+                                                                      uint32_t(claves[4] >> 16) & 0x1, pitch)
+                                      : nullptr;
+      todo = img && cubre(*img) && contexto_->DiferirBorrado(*img, lejos) && todo;
+    }
+    ++(todo ? fh2_limpiezas_enteras_ : fh2_limpiezas_parciales_);
+    return todo;
+  }
+  bool Fh2Atajos() {
+    return Fh2Alternar(fh2_atajos_, REXCVAR_GET(fh2_nativo_atajos), REXCVAR_GET(fh2_nativo_atajos_alternar_s),
+                       "atajos");
+  }
+#endif
+
   // The draw's vertex input, recomputed only when the patched VS changes.
   const EntradaVertices* EntradaDe(const PeticionDibujo& p) {
     if (entrada_generacion_ == p.generacion_vs && entrada_vs_ == p.vs) {
@@ -10635,6 +11101,24 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     huella = XXH3_64bits_withSeed(entrada_.enlaces.data(),
                                   entrada_.enlaces.size() * sizeof(EnlaceVertices), huella);
     entrada_.huella = huella ^ entrada_.especializacion;
+#if defined(FH2_RECOMP)
+    if (vs.elementos.size() <= entrada_.fh2_elementos.size()) {
+      for (const ElementoVertice& elemento : vs.elementos) {
+        const size_t i = size_t(elemento.instruccion) * 3;
+        if (i + 2 < parcheado.size()) {
+          entrada_.fh2_elementos[entrada_.fh2_n_elementos] =
+              Fh2PalabrasElemento(parcheado[i], parcheado[i + 1], parcheado[i + 2]);
+        }
+        ++entrada_.fh2_n_elementos;
+      }
+      if (vs.fh2_buscas) {
+        huella = XXH3_64bits_withSeed(entrada_.fh2_elementos.data(), sizeof(entrada_.fh2_elementos), entrada_.huella);
+      } else {
+        entrada_.fh2_n_elementos = 0;  // only the remaps
+      }
+      entrada_.fh2_huella_fija = XXH3_64bits_withSeed(entrada_.remapeos.data(), sizeof(entrada_.remapeos), huella) | 1;
+    }
+#endif
     entrada_valida_ = true;
     return &entrada_;
   }
@@ -12578,7 +13062,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       const bool persistente = REXCVAR_GET(fh2_nativo_msaa_persistente);
       info.usage = (profundidad ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
-                   (persistente ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT);
+                   (persistente ? VK_IMAGE_USAGE_TRANSFER_DST_BIT | (profundidad ? 0 : VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+                                : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT);
       info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
       info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
       img->ms_valida = false;
@@ -12796,6 +13281,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // longer tells them apart: the scene fell into the shadow bucket and vanished from its own category.
     categoria_pase_ = CategoriaDeDestino(pitch, claves);
     contexto_->MarcarGpu(categoria_pase_);
+    perfil_pase_ = contexto_->PerfilDePase();
     const bool sombras_sin_load =
         es_sombras && REXCVAR_GET(nfsmw_nativo_pase_sombras_sin_load);
     // fh2_nativo_borrados_diferidos: the attachments with a held clear are cleared by this pass (loadOp = CLEAR); the
@@ -13115,6 +13601,15 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
 #endif
     std::copy(std::begin(formatos), std::end(formatos), std::begin(pase_formatos_));
+    if (perfil_pase_) {
+      perfil_pase_->color = uint32_t(claves[0] >> 16);
+      perfil_pase_->profundidad = uint32_t(claves[4] >> 16);
+      for (uint32_t i = 0; i < 4; ++i) perfil_pase_->colores += claves[i] ? 1 : 0;
+      perfil_pase_->pitch = pitch;
+      perfil_pase_->borrados = mascara_borrar;
+      perfil_pase_->ancho = inicio.renderArea.extent.width;
+      perfil_pase_->alto = inicio.renderArea.extent.height;
+    }
     pase_rp_ = pase;
     pase_vs_sincronizado_ = barrera_vs_pendiente_;  // fh2_nativo_vertices_sin_espera (Dibujar)
     barrera_vs_pendiente_ = false;
@@ -14840,6 +15335,20 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     AnotarPipelineCreado(clave, entrada, p, pipeline, ns_creacion);  // List and measurement
     pipelines_.emplace(huella, std::make_pair(clave, pipeline));
     ++pipelines_por_modo_[clave.relleno2 & 3];  // Dynamic state report
+#if defined(FH2_RECOMP)
+    if (clave.muestras_reserva & 0xE0000000u) {
+      ClavePipeline base = clave;
+      base.muestras_reserva &= 1u;
+      const bool nueva = fh2_bool_bases_.insert(XXH3_64bits(&base, sizeof(base))).second;
+      ++fh2_bool_creados_;
+      if (!nueva || fh2_bool_creados_ % 50 == 0) {
+        REXLOG_INFO("[fh2 nativo] constantes fijas: PS n{} booleanos {:05X} de {:05X}, atajos {}, {:.1f} ms; {} pipelines, "
+                    "{} sin fijar", p.ps->numero, (clave.muestras_reserva >> 1) & 0x1FFFF, p.ps->fh2_booleanos,
+                    (clave.muestras_reserva >> 29) & 3, double(ns_creacion) / 1e6, fh2_bool_creados_,
+                    fh2_bool_bases_.size());
+      }
+    }
+#endif
     if (pipelines_directa_ && pipeline != VK_NULL_HANDLE) {  // the same pair as the map
       casilla.clave = clave;
       casilla.pipeline = pipeline;
@@ -14865,9 +15374,32 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                                uint32_t& n_colores_salida) {
 #if defined(FH2_RECOMP)
     // Constant 1: FH2's k_10_11_11 vertex inputs (EntradaVertices::fh2_entradas_1011, in the key's "relleno").
-    const uint32_t valores[2] = {clave.especializacion, clave.relleno};
-    const VkSpecializationMapEntry mapas[2] = {{0, 0, sizeof(uint32_t)}, {1, sizeof(uint32_t), sizeof(uint32_t)}};
-    const VkSpecializationInfo especializacion{2, mapas, sizeof(valores), valores};
+    // Constants 2 on, with fh2_nativo_elementos_fijos: a flag, three words per declared vertex element and the remaps.
+    // A constant the module does not have (an older library) is ignored.
+    constexpr uint32_t kFijos = 3 + 32 * 3 + 22;
+    std::array<uint32_t, kFijos + 2> valores{clave.especializacion, clave.relleno};
+    std::array<VkSpecializationMapEntry, kFijos + 2> mapas;
+    for (uint32_t i = 0; i < kFijos; ++i) {
+      mapas[i] = {i, i * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
+    }
+    uint32_t n_valores = 2;
+    if (entrada.fh2_huella_fija && clave.entrada == entrada.fh2_huella_fija) {
+      valores[2] = 1;
+      for (uint32_t e = 0; e < entrada.fh2_n_elementos; ++e) {
+        std::copy(entrada.fh2_elementos[e].begin(), entrada.fh2_elementos[e].end(), valores.begin() + 3 + e * 3);
+      }
+      std::copy(entrada.remapeos.begin(), entrada.remapeos.end(), valores.begin() + 3 + 32 * 3);
+      n_valores = kFijos;
+    }
+    if (clave.muestras_reserva & 0x80000000u) {  // constant 121: the pixel shader's booleans
+      mapas[n_valores] = {121, n_valores * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
+      valores[n_valores++] = 0x80000000u | ((clave.muestras_reserva >> 1) & 0x1FFFF);
+    }
+    if (clave.muestras_reserva & 0x60000000u) {  // constant 122: the shortcuts
+      mapas[n_valores] = {122, n_valores * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
+      valores[n_valores++] = ((clave.muestras_reserva >> 30) & 1) | (((clave.muestras_reserva >> 29) & 1) << 1);
+    }
+    const VkSpecializationInfo especializacion{n_valores, mapas.data(), n_valores * sizeof(uint32_t), valores.data()};
 #else
     const VkSpecializationMapEntry mapa{0, 0, sizeof(uint32_t)};
     const VkSpecializationInfo especializacion{1, &mapa, sizeof(uint32_t), &clave.especializacion};
@@ -15092,6 +15624,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     for (uint32_t k = 0; k < r.n_enlaces; ++k) {
       r.zancadas[k] = entrada.enlaces[k].zancada;
     }
+#if defined(FH2_RECOMP)
+    if (entrada.fh2_huella_fija && clave.entrada == entrada.fh2_huella_fija) {
+      r.fijos = 1;
+      r.n_elementos = entrada.fh2_n_elementos;
+      for (uint32_t e = 0; e < r.n_elementos; ++e) {
+        std::copy(entrada.fh2_elementos[e].begin(), entrada.fh2_elementos[e].end(), r.elementos[e]);
+      }
+      std::copy(entrada.remapeos.begin(), entrada.remapeos.end(), r.remapeos);
+    }
+#endif
     indice_lista_.emplace(huella, SIZE_MAX);  // from this session: not recorded again
     lista_sesion_.push_back(r);
     ++lista_sin_guardar_;
@@ -15269,6 +15811,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         for (uint32_t k = 0; k < r.n_enlaces; ++k) {
           entrada.enlaces.push_back({0, r.zancadas[k]});
         }
+#if defined(FH2_RECOMP)
+        if (r.fijos) {
+          entrada.fh2_huella_fija = r.clave.entrada;
+          entrada.fh2_n_elementos = std::min(r.n_elementos, 32u);
+          for (uint32_t e = 0; e < entrada.fh2_n_elementos; ++e) {
+            std::copy(std::begin(r.elementos[e]), std::end(r.elementos[e]), entrada.fh2_elementos[e].begin());
+          }
+          std::copy(std::begin(r.remapeos), std::end(r.remapeos), entrada.remapeos.begin());
+        }
+#endif
         if (modulo_vs != VK_NULL_HANDLE && (!r.clave.ps || modulo_ps != VK_NULL_HANDLE) &&
             it_pase->second != VK_NULL_HANDLE) {
           VkPipeline pipeline = VK_NULL_HANDLE;
@@ -15399,6 +15951,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   rex::memory::Memory* memoria_;
   ContextoDestinos* contexto_;
   FnDireccionBufer direccion_bufer_ = nullptr;
+  PFN_vkCmdResolveImage resolver_imagen_ = nullptr;  // fh2_nativo_msaa_color_perezoso, outside the pass
+  uint64_t ms_resueltas_aparte_color_ = 0, ms_resueltas_aparte_prof_ = 0;
   FnCopiarImagen copiar_imagen_ = nullptr;  // resolved faces of the dynamic cubemaps
 #if defined(FH2_RECOMP)
   PFN_vkCreateRenderPass2 crear_pase2_ = nullptr;  // fh2_nativo_msaa: depth resolve needs render pass 2
@@ -16099,6 +16653,20 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   uint64_t compartidas_epoca_ = UINT64_MAX;
 
   EntradaVertices entrada_;
+#if defined(FH2_RECOMP)
+  bool fh2_fijos_ = true;  // Fh2ElementosFijos
+  Fh2Alternado fh2_bool_, fh2_atajos_;  // Fh2BooleanosFijos, Fh2Atajos
+  Fh2Alternado fh2_limpiezas_, fh2_multidao_;
+  uint64_t fh2_limpiezas_enteras_ = 0, fh2_limpiezas_parciales_ = 0;
+  std::vector<uint64_t> fh2_stencil_usados_;
+  uint64_t fh2_stencil_ultimo_ = 0;
+  // Pipelines created with fixed booleans, and how many there would be without them (keys with those bits cleared).
+  std::unordered_set<uint64_t> fh2_bool_bases_;
+  uint32_t fh2_bool_creados_ = 0;
+  uint64_t fh2_fijos_fotograma_ = UINT64_MAX, fh2_fijos_desde_ = 0;
+  const std::chrono::steady_clock::time_point fh2_fijos_inicio_ = std::chrono::steady_clock::now();
+  std::chrono::steady_clock::time_point fh2_fijos_cambio_ = std::chrono::steady_clock::now();
+#endif
   const EntradaVertices* entrada_actual_ = &entrada_;  // entrada_ or a cache element
   std::unordered_map<uint64_t, EntradaVertices> entradas_cache_;
   uint64_t entradas_cache_aciertos_ = 0;
@@ -16131,6 +16699,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   uint64_t testigo_siguiente_ = 0;
   uint32_t consulta_oclusion_ = UINT32_MAX;
   uint32_t categoria_pase_ = kGpuOtros;
+  PerfilPase* perfil_pase_ = nullptr;  // fh2_nativo_perfil_pases_s: the open pass's entry
   bool enviado_tras_sombras_ = false;        // once per frame
   // Per-frame copies of the diagnostic cvars (see the comment at the Swap).
   std::string diag_omitir_ps_texto_;
@@ -16358,6 +16927,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   VkRenderPass pase_rp_ = VK_NULL_HANDLE;
   uint64_t grabacion_generacion_ = UINT64_MAX;
   VkPipeline pipeline_enlazado_ = VK_NULL_HANDLE;
+  std::map<VkFormat, VkPipeline> pipelines_copia_;  // CopiaEnPasePosible; a null one failed
   bool sets_enlazados_ = false;
 
   uint32_t diagnosticos_ = 0;

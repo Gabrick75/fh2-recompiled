@@ -138,7 +138,10 @@ public final class GameActivity extends SDLActivity
             Log.w(TAG, "REX_APP_FOLDER", e);
         }
         installSettings();
-        backUpSaves();
+        // A bench run (MainActivity, fh2.banco) leaves the copies and the logs alone: ten of them in a row would push out
+        // every copy of the player's own sessions but the first.
+        benchRun = getIntent() != null && getIntent().getBooleanExtra("fh2.banco", false);
+        if (!benchRun) backUpSaves();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         super.onCreate(state);
         updateBluetoothAudio();
@@ -199,6 +202,7 @@ public final class GameActivity extends SDLActivity
      * <date>, keeping the first one and the newest SAVE_BACKUPS. A failure only logs: it never stops the game.
      */
     private static final int SAVE_BACKUPS = 10;
+    private boolean benchRun;
 
     private void backUpSaves() {
         File[] entries = new File(userRoot).listFiles(f -> f.isDirectory() &&
@@ -617,7 +621,7 @@ public final class GameActivity extends SDLActivity
             File dir = new File(Environment.getExternalStorageDirectory(), "jogos/fh2-logs");
             dir.mkdirs();
             File[] old = dir.listFiles();
-            if (old != null && old.length > 40) {
+            if (old != null && old.length > 40 && !benchRun) {
                 java.util.Arrays.sort(old, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
                 for (int i = 0; i < old.length - 40; i++) {
                     old[i].delete();

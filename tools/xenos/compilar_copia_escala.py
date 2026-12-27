@@ -28,5 +28,17 @@ with tempfile.TemporaryDirectory() as tmp:
     for i in range(0, len(palabras), 8):
         lineas.append('    ' + ', '.join('0x%08X' % w for w in palabras[i:i + 8]) + ',')
     lineas.append('};')
+with tempfile.TemporaryDirectory() as tmp:
+    for etapa, fichero, nombre in (('vertex', 'fh2_copia_escala.vs.glsl', 'kFh2CopiaEscalaVs'),
+                                   ('fragment', 'fh2_copia_escala.ps.glsl', 'kFh2CopiaEscalaPs')):
+        spv = os.path.join(tmp, nombre + '.spv')
+        subprocess.run([GLSLC, '-fshader-stage=' + etapa, '--target-env=vulkan1.0', '-O',
+                        os.path.join(os.path.dirname(FUENTE), fichero), '-o', spv], check=True)
+        d = open(spv, 'rb').read()
+        palabras = struct.unpack('<%dI' % (len(d) // 4), d)
+        lineas.append('inline constexpr uint32_t %s[] = {' % nombre)
+        for i in range(0, len(palabras), 8):
+            lineas.append('    ' + ', '.join('0x%08X' % w for w in palabras[i:i + 8]) + ',')
+        lineas.append('};')
 open(SALIDA, 'w').write('\n'.join(lineas) + '\n')
 print('escrito', SALIDA)

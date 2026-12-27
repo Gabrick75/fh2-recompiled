@@ -158,11 +158,12 @@ struct Fh2Punto
     float tam : PSIZE;
 };
 #define FH2_TAM_PUNTO (NFSMW_UBO ? asfloat(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_TAM_PUNTO)) : asfloat(vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_TAM_PUNTO)))
-#define FH2_BOOLEANO(ID) (((NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4)) >> ((ID) & 31)) & 1)
+#define FH2_BOOLEANO_VIVO(ID) (((NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4)) >> ((ID) & 31)) & 1)
 #define FH2_BUCLE(ID) (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BUCLES + (ID) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BUCLES + (ID) * 4))
 
 #define g_Booleans                 (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(256) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 256))
-#define g_SwappedTexcoords         (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(260) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 260))
+// FH2: the renderer always wrote 0 here (nothing swaps the guest's texture coordinates), and 1679 vertex shaders tested it.
+#define g_SwappedTexcoords         0u
 #define g_HalfPixelOffset          (NFSMW_UBO ? float2(NFSMW_COMPARTIDA_FLOAT(264), NFSMW_COMPARTIDA_FLOAT(268)) : vk::RawBufferLoad<float2>(g_PushConstants.SharedConstants + 264))
 #define g_AlphaThreshold           (NFSMW_UBO ? NFSMW_COMPARTIDA_FLOAT(272) : vk::RawBufferLoad<float>(g_PushConstants.SharedConstants + 272))
 // NFSMW: alpha test function (RB_COLORCONTROL.alpha_func): 0 never, 1 <, 2 ==, 3 <=,
@@ -177,13 +178,86 @@ struct Fh2Punto
 // (D3D patches the fetch swizzle according to the declaration). 0xFFF = as is.
 // FH2: locations 16-21 (its extra positions) at 488-511, as NFS Carbon's renderer writes them.
 #define FH2_BYTES_REMAPEO(LOC)     ((LOC) < 16 ? 296 + (LOC) * 4 : 488 + ((LOC) - 16) * 4)
-#define g_InputRemap(LOC)          (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_BYTES_REMAPEO(LOC)) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_BYTES_REMAPEO(LOC)))
+#define g_InputRemapUbo(LOC)       (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_BYTES_REMAPEO(LOC)) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_BYTES_REMAPEO(LOC)))
 
 [[vk::constant_id(0)]] const uint g_SpecConstants = 0;
 // FH2: vertex inputs in k_10_11_11, which Vulkan has no format for (FH2 uses it for positions and texture
 // coordinates). The renderer binds them as R32_SFLOAT, which only carries the 32 bits, and sets bit L (decode) and
 // 16 + L (signed) for vertex input location L (0-15) in this constant (the pipeline key's word "relleno").
 [[vk::constant_id(1)]] const uint g_Fh2Entradas1011 = 0;
+
+/*
+ * FH2: what the D3D patched into the vertex fetches, as specialization constants (fh2_nativo_elementos_fijos).
+ *
+ * The parameters of the direct fetches (format, flags, stride, offset, swizzle) and g_InputRemap came from the shared
+ * constants, so every vertex ran the whole decoder: the format switch, the four loads with their byte order branches,
+ * the per-component swizzle. On the Moto G9 Play (Adreno 610) a vertex of the shaders with direct fetches cost ten
+ * times one with vertex attributes, and two draws of the car paint 4 of the frame's 20 ms. They only depend on the
+ * vertex input the pipeline is created for, so the driver can drop all of it. 0 = from the shared constants, as before.
+ */
+[[vk::constant_id(2)]] const uint g_Fh2Fijos = 0;
+#define FH2_FIJO(ID, NOMBRE) [[vk::constant_id(ID)]] const uint NOMBRE = 0;
+// Per declared vertex element: words 0 and 1 of FH2_COMPARTIDA_ELEMENTOS and the one of FH2_COMPARTIDA_SWIZZLES.
+FH2_FIJO(3, g_Fh2E0_0) FH2_FIJO(4, g_Fh2E1_0) FH2_FIJO(5, g_Fh2E2_0)
+FH2_FIJO(6, g_Fh2E0_1) FH2_FIJO(7, g_Fh2E1_1) FH2_FIJO(8, g_Fh2E2_1)
+FH2_FIJO(9, g_Fh2E0_2) FH2_FIJO(10, g_Fh2E1_2) FH2_FIJO(11, g_Fh2E2_2)
+FH2_FIJO(12, g_Fh2E0_3) FH2_FIJO(13, g_Fh2E1_3) FH2_FIJO(14, g_Fh2E2_3)
+FH2_FIJO(15, g_Fh2E0_4) FH2_FIJO(16, g_Fh2E1_4) FH2_FIJO(17, g_Fh2E2_4)
+FH2_FIJO(18, g_Fh2E0_5) FH2_FIJO(19, g_Fh2E1_5) FH2_FIJO(20, g_Fh2E2_5)
+FH2_FIJO(21, g_Fh2E0_6) FH2_FIJO(22, g_Fh2E1_6) FH2_FIJO(23, g_Fh2E2_6)
+FH2_FIJO(24, g_Fh2E0_7) FH2_FIJO(25, g_Fh2E1_7) FH2_FIJO(26, g_Fh2E2_7)
+FH2_FIJO(27, g_Fh2E0_8) FH2_FIJO(28, g_Fh2E1_8) FH2_FIJO(29, g_Fh2E2_8)
+FH2_FIJO(30, g_Fh2E0_9) FH2_FIJO(31, g_Fh2E1_9) FH2_FIJO(32, g_Fh2E2_9)
+FH2_FIJO(33, g_Fh2E0_10) FH2_FIJO(34, g_Fh2E1_10) FH2_FIJO(35, g_Fh2E2_10)
+FH2_FIJO(36, g_Fh2E0_11) FH2_FIJO(37, g_Fh2E1_11) FH2_FIJO(38, g_Fh2E2_11)
+FH2_FIJO(39, g_Fh2E0_12) FH2_FIJO(40, g_Fh2E1_12) FH2_FIJO(41, g_Fh2E2_12)
+FH2_FIJO(42, g_Fh2E0_13) FH2_FIJO(43, g_Fh2E1_13) FH2_FIJO(44, g_Fh2E2_13)
+FH2_FIJO(45, g_Fh2E0_14) FH2_FIJO(46, g_Fh2E1_14) FH2_FIJO(47, g_Fh2E2_14)
+FH2_FIJO(48, g_Fh2E0_15) FH2_FIJO(49, g_Fh2E1_15) FH2_FIJO(50, g_Fh2E2_15)
+FH2_FIJO(51, g_Fh2E0_16) FH2_FIJO(52, g_Fh2E1_16) FH2_FIJO(53, g_Fh2E2_16)
+FH2_FIJO(54, g_Fh2E0_17) FH2_FIJO(55, g_Fh2E1_17) FH2_FIJO(56, g_Fh2E2_17)
+FH2_FIJO(57, g_Fh2E0_18) FH2_FIJO(58, g_Fh2E1_18) FH2_FIJO(59, g_Fh2E2_18)
+FH2_FIJO(60, g_Fh2E0_19) FH2_FIJO(61, g_Fh2E1_19) FH2_FIJO(62, g_Fh2E2_19)
+FH2_FIJO(63, g_Fh2E0_20) FH2_FIJO(64, g_Fh2E1_20) FH2_FIJO(65, g_Fh2E2_20)
+FH2_FIJO(66, g_Fh2E0_21) FH2_FIJO(67, g_Fh2E1_21) FH2_FIJO(68, g_Fh2E2_21)
+FH2_FIJO(69, g_Fh2E0_22) FH2_FIJO(70, g_Fh2E1_22) FH2_FIJO(71, g_Fh2E2_22)
+FH2_FIJO(72, g_Fh2E0_23) FH2_FIJO(73, g_Fh2E1_23) FH2_FIJO(74, g_Fh2E2_23)
+FH2_FIJO(75, g_Fh2E0_24) FH2_FIJO(76, g_Fh2E1_24) FH2_FIJO(77, g_Fh2E2_24)
+FH2_FIJO(78, g_Fh2E0_25) FH2_FIJO(79, g_Fh2E1_25) FH2_FIJO(80, g_Fh2E2_25)
+FH2_FIJO(81, g_Fh2E0_26) FH2_FIJO(82, g_Fh2E1_26) FH2_FIJO(83, g_Fh2E2_26)
+FH2_FIJO(84, g_Fh2E0_27) FH2_FIJO(85, g_Fh2E1_27) FH2_FIJO(86, g_Fh2E2_27)
+FH2_FIJO(87, g_Fh2E0_28) FH2_FIJO(88, g_Fh2E1_28) FH2_FIJO(89, g_Fh2E2_28)
+FH2_FIJO(90, g_Fh2E0_29) FH2_FIJO(91, g_Fh2E1_29) FH2_FIJO(92, g_Fh2E2_29)
+FH2_FIJO(93, g_Fh2E0_30) FH2_FIJO(94, g_Fh2E1_30) FH2_FIJO(95, g_Fh2E2_30)
+FH2_FIJO(96, g_Fh2E0_31) FH2_FIJO(97, g_Fh2E1_31) FH2_FIJO(98, g_Fh2E2_31)
+FH2_FIJO(99, g_Fh2R_0) FH2_FIJO(100, g_Fh2R_1) FH2_FIJO(101, g_Fh2R_2) FH2_FIJO(102, g_Fh2R_3)
+FH2_FIJO(103, g_Fh2R_4) FH2_FIJO(104, g_Fh2R_5) FH2_FIJO(105, g_Fh2R_6) FH2_FIJO(106, g_Fh2R_7)
+FH2_FIJO(107, g_Fh2R_8) FH2_FIJO(108, g_Fh2R_9) FH2_FIJO(109, g_Fh2R_10) FH2_FIJO(110, g_Fh2R_11)
+FH2_FIJO(111, g_Fh2R_12) FH2_FIJO(112, g_Fh2R_13) FH2_FIJO(113, g_Fh2R_14) FH2_FIJO(114, g_Fh2R_15)
+FH2_FIJO(115, g_Fh2R_16) FH2_FIJO(116, g_Fh2R_17) FH2_FIJO(117, g_Fh2R_18) FH2_FIJO(118, g_Fh2R_19)
+FH2_FIJO(119, g_Fh2R_20) FH2_FIJO(120, g_Fh2R_21)
+/*
+ * FH2: the game's shader booleans, as a specialization constant (fh2_nativo_booleanos_fijos). The paint, the road and
+ * most of the world branch on them in every pixel, and the driver has to keep every path. Bit 31 = fixed; bits 0-15 =
+ * booleans 128-143 (the pixel shaders'), bit 16 = 228 (psDeferredHeadlightEnable). The renderer only fills in the ones
+ * the shader reads. The others (0 and 100, in 11 vertex shaders) always come from the shared constants. The ID is a
+ * literal, so the unused half goes away when compiling. See fh2_booleanos in nfsmw_nativo_shaders.h.
+ */
+[[vk::constant_id(121)]] const uint g_Fh2Booleanos = 0;
+#define FH2_BOOLEANO_FIJABLE(ID) (((ID) >= 128 && (ID) < 144) || (ID) == 228)
+#define FH2_BOOLEANO_BIT(ID) ((ID) == 228 ? 16 : ((ID) & 15))
+#define FH2_BOOLEANO(ID) ((FH2_BOOLEANO_FIJABLE(ID) && (g_Fh2Booleanos >> 31) != 0) ? ((g_Fh2Booleanos >> FH2_BOOLEANO_BIT(ID)) & 1) : FH2_BOOLEANO_VIVO(ID))
+/*
+ * FH2: shortcuts the renderer knows are exact for the pipeline (fh2_nativo_atajos). Bit 0: every texture the pixel shader
+ * samples has exp_adjust 0, so the product by 2^0 goes away. Bit 1: a cube map's size comes from the shared constants
+ * (g_*_InvTamano, the host image's in every path of PrepararTextura) instead of being queried in every pixel.
+ */
+[[vk::constant_id(122)]] const uint g_Fh2Atajos = 0;
+#define FH2_EXP_AJUSTE(BYTES) ((g_Fh2Atajos & 1) != 0 ? 1.0 : exp2(float(int(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_EXP + (BYTES))))))
+#define FH2_ELEMENTO0(N) (g_Fh2Fijos != 0 ? g_Fh2E0_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + (N) * 8))
+#define FH2_ELEMENTO1(N) (g_Fh2Fijos != 0 ? g_Fh2E1_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + (N) * 8 + 4))
+#define FH2_ELEMENTO2(N) (g_Fh2Fijos != 0 ? g_Fh2E2_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_SWIZZLES + (N) * 4))
+#define g_InputRemap(LOC) (g_Fh2Fijos != 0 ? g_Fh2R_##LOC : g_InputRemapUbo(LOC))
 
 #define g_SpecConstants() g_SpecConstants
 
@@ -212,8 +286,19 @@ float4 fh2Entrada(float4 valor, uint ubicacion)
 // renderer as they are in guest memory (the GPU's byte order is applied here, from the fetch constant).
 [[vk::binding(3, 4)]] ByteAddressBuffer g_Fh2Buscas;
 
-uint fh2PalabraBusca(uint constante, int palabra)
+uint fh2PalabraBusca(uint constante, int direccion, int n)
 {
+    // The renderer copies these buffers already in host byte order, so with the fixed elements there is no swap; and
+    // the load is not inside a branch: the driver joins the words of a fetch into one.
+    if (g_Fh2Fijos != 0)
+    {
+        const uint f = FH2_COMPARTIDA_BUSCAS + constante * 16;
+        const uint total = NFSMW_COMPARTIDA_UINT(f + 4);
+        const bool dentro = uint(direccion) < total;
+        const uint leida = g_Fh2Buscas.Load((NFSMW_COMPARTIDA_UINT(f) + (dentro ? uint(direccion) : 0u) + uint(n)) * 4);
+        return dentro && uint(direccion) + uint(n) < total ? leida : 0u;
+    }
+    const int palabra = direccion + n;
     const uint b = FH2_COMPARTIDA_BUSCAS + constante * 16;
     const uint inicio = NFSMW_COMPARTIDA_UINT(b), tamano = NFSMW_COMPARTIDA_UINT(b + 4),
                endian = NFSMW_COMPARTIDA_UINT(b + 8);
@@ -233,12 +318,10 @@ float4 fh2BuscaVertices(uint constante, int direccion, uint formato, uint bander
 
 // A declared vertex element read directly (fetches indexed by bone or instance indices): its constant and stride come
 // from the element of the full fetch (base), its format, flags, offset and exponent adjust from its own (mio).
-float4 fh2BuscaElemento(uint base, uint mio, int indice)
+#define fh2BuscaElemento(BASE, MIO, INDICE) \
+    fh2BuscaElementoDe(FH2_ELEMENTO0(BASE), FH2_ELEMENTO1(BASE), FH2_ELEMENTO0(MIO), FH2_ELEMENTO1(MIO), INDICE)
+float4 fh2BuscaElementoDe(uint w0b, uint w1b, uint w0m, uint w1m, int indice)
 {
-    const uint w0b = NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + base * 8);
-    const uint w1b = NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + base * 8 + 4);
-    const uint w0m = NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + mio * 8);
-    const uint w1m = NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + mio * 8 + 4);
     const uint constante = w0b & 0x7Fu;
     if (constante < 88 || constante > 95)
         return 0.0;
@@ -249,9 +332,9 @@ float4 fh2BuscaElemento(uint base, uint mio, int indice)
 // A direct element fetch put in the order the D3D patched into its instruction for the declaration: the destination
 // components as they come out of the fetch (D3DCOLOR has red and blue swapped, halves can be reordered), 0 or 1 for
 // the constant ones. The translated shader then writes the components its instruction writes.
-float4 fh2SwizzleElemento(float4 v, uint mio)
+#define fh2SwizzleElemento(V, MIO) fh2SwizzleElementoDe(V, FH2_ELEMENTO2(MIO))
+float4 fh2SwizzleElementoDe(float4 v, uint s)
 {
-    const uint s = NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_SWIZZLES + mio * 4);
     float4 r = 0.0;
     [unroll] for (uint c = 0; c < 4; ++c)
     {
@@ -283,7 +366,7 @@ float4 fh2BuscaVertices(uint constante, int direccion, uint formato, uint bander
     }
     if (empaquetado)
     {
-        const uint w0 = fh2PalabraBusca(constante, direccion), w1 = fh2PalabraBusca(constante, direccion + 1);
+        const uint w0 = fh2PalabraBusca(constante, direccion, 0), w1 = fh2PalabraBusca(constante, direccion, 1);
         [unroll] for (uint i = 0; i < 4; i++)
         {
             if (anchos[i] == 0)
@@ -311,11 +394,11 @@ float4 fh2BuscaVertices(uint constante, int direccion, uint formato, uint bander
     }
     else if (formato == 31 || formato == 32)
     {
-        const uint w0 = fh2PalabraBusca(constante, direccion);
+        const uint w0 = fh2PalabraBusca(constante, direccion, 0);
         resultado.xy = f16tof32(uint2(w0 & 0xFFFF, w0 >> 16));
         if (formato == 32)
         {
-            const uint w1 = fh2PalabraBusca(constante, direccion + 1);
+            const uint w1 = fh2PalabraBusca(constante, direccion, 1);
             resultado.zw = f16tof32(uint2(w1 & 0xFFFF, w1 >> 16));
         }
     }
@@ -328,7 +411,7 @@ float4 fh2BuscaVertices(uint constante, int direccion, uint formato, uint bander
         {
             if (i >= n)
                 continue;
-            const uint w = fh2PalabraBusca(constante, direccion + int(i));
+            const uint w = fh2PalabraBusca(constante, direccion, int(i));
             if (flotante)
                 resultado[i] = asfloat(w);
             else if (conSigno)
@@ -540,7 +623,7 @@ struct CubeMapData
     uint cubeMapIndex;
 };
 
-float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData)
+float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData, float2 invSize)
 {
     TextureCube<float4> texture = g_TextureCubeDescriptorHeap[resourceDescriptorIndex];
     uint index = uint(texCoord.z);
@@ -575,9 +658,18 @@ float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, flo
     float scale = 0.5 / max(face.x * face.x, 1e-20);
     float2 stDx = (faceDx.yz * face.x - face.yz * faceDx.x) * scale;
     float2 stDy = (faceDy.yz * face.x - face.yz * faceDy.x) * scale;
-    uint width, height, levels;
-    texture.GetDimensions(0, width, height, levels);
-    float rho = max(length(stDx), length(stDy)) * float(width);
+    float size;
+    [branch] if ((g_Fh2Atajos & 2) != 0)
+    {
+        size = 1.0 / max(invSize.x, 1.0 / 16384.0); // 0: a texture that could not be prepared (the empty one)
+    }
+    else
+    {
+        uint width, height, levels;
+        texture.GetDimensions(0, width, height, levels);
+        size = float(width);
+    }
+    float rho = max(length(stDx), length(stDy)) * size;
     return texture.SampleLevel(g_SamplerDescriptorHeap[samplerDescriptorIndex], direction, log2(max(rho, 1e-20)));
 #endif
 }

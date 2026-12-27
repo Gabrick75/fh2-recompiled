@@ -355,7 +355,7 @@
     <string name="what_happened_how_to_reproduce_it">O que aconteceu? Como reproduzir? (opcional)</string>
     <string name="without_msaa_the_scene_fits_whole" formatted="false">Desenha a cena de uma vez só, em vez de em partes: menos trabalho para o processador (+25 %).</string>
     <string name="world_crowd">Multidão</string>
-    <string name="world_crowd_description">Quantas pessoas aparecem e até que distância. É o que mais pesa no festival. Desligada: sem multidão, no renderizador nativo.</string>
+    <string name="world_crowd_description">Quantas pessoas aparecem e até que distância. É o que mais pesa no festival. Desligada: sem multidão.</string>
     <string name="world_traffic">Tráfego</string>
     <string name="world_traffic_description">Quantos carros circulam pelas estradas, aqueles com quem não dá para apostar corrida. O jogo comporta 14 ao mesmo tempo: a partir de 2x as estradas movimentadas já chegam nisso, e acima disso eles reaparecem mais rápido. 8x e 16x também os mantêm mais perto de você, para estradas mais cheias, e só 16x põe carros nas estradas que o jogo deixa vazias, como em volta do festival. Desligado: estradas vazias.</string>
     <string name="world_detail">Detalhe do mundo</string>
@@ -417,6 +417,11 @@
     <string name="car_mod_download_failed" formatted="false">O download falhou. Tente de novo.</string>
     <string name="car_mod_wrong_file" formatted="false">Este não é o arquivo esperado (Forza Horizon XE mod v1.2 BETA.7z, 910 MB). Tente de novo pela página do mod.</string>
     <string name="library_old">Desatualizada</string>
+    <string name="library_outdated">Versão antiga</string>
+    <string name="library_outdated_title">A biblioteca de shaders é de uma versão antiga</string>
+    <string name="library_outdated_message">Sua biblioteca: %1$s\nEsta versão do app usa: %2$s\n\nDá para jogar com ela, mas sem as últimas melhorias de desempenho e correções dos shaders. Para atualizar, gere a biblioteca de novo com a versão atual do projeto e substitua:\n%3$s</string>
+    <string name="library_no_version">sem número de versão (anterior à 0.5.1)</string>
+    <string name="how_to_update">Como atualizar</string>
     <string name="library_damaged">Danificada</string>
     <string name="black_screen_title">O jogo abriria com a tela preta</string>
     <string name="black_screen_library_missing">O renderizador nativo precisa da biblioteca de shaders, e não há um fh2_shaders.nfsp em:\n%1$s\n\nSem ela o jogo roda e toca o som, mas não desenha nada. Copie o arquivo para lá, com esse nome exato.</string>

@@ -22,6 +22,10 @@ TP=$RAIZ/sdk/thirdparty; M=$TP/libmspack/libmspack/mspack
 
 mkdir -p "$B"
 
+# The version written into the library: the app's, if the shaders changed since the last one (versao_biblioteca.py)
+python3 "$RAIZ/tools/xenos/versao_biblioteca.py" update
+VERSAO=$(python3 "$RAIZ/tools/xenos/versao_biblioteca.py" show)
+
 # ---- Versões das ferramentas (reportadas; salvas em manifesto após limpar $S) ----
 reportar_versao() {
   local nome="$1"; shift
@@ -59,6 +63,7 @@ SUELTOS=${SUELTOS:-$RAIZ/app/out/shaders_fh2_sueltos}
 
 # Manifesto para comparar builds entre PCs (versões + contagens)
 {
+  echo "biblioteca=$VERSAO"
   echo "dxc=$DXC"
   "$DXC" --version 2>/dev/null | head -1
   echo "spirv_val=$VAL"
@@ -114,7 +119,7 @@ grep -h "error:" "$S/dxc.log" | sed -E 's/.*error: //' | sort | uniq -c | sort -
 
 "$CXX" -std=c++23 -O1 -DFH2_RECOMP -I"$RAIZ/app/src/nativo" -I"$TP/xxHash" -I"$TP/fmt/include" -DFMT_HEADER_ONLY \
   "$RAIZ/tools/xenos/empaquetar.cpp" "$RAIZ/app/src/nativo/nfsmw_shader_library.cpp" -o "$B/empaquetar" || exit 1
-"$B/empaquetar" "$S/contenedores" "$S/spirv" "$S/fh2_shaders.nfsp" && cp "$S/fh2_shaders.nfsp" "$RAIZ/app/out/linux/"
+"$B/empaquetar" "$S/contenedores" "$S/spirv" "$VERSAO" "$S/fh2_shaders.nfsp" && cp "$S/fh2_shaders.nfsp" "$RAIZ/app/out/linux/"
 {
   echo "contenedores=$(ls "$S/contenedores"/*.bin 2>/dev/null | wc -l)"
   echo "hlsl=$(ls "$S/hlsl"/*.hlsl 2>/dev/null | wc -l)"

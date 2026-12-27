@@ -434,6 +434,40 @@ static void CorregirUmbralVelocidad(std::vector<nfsmw::native::Shader>& shaders)
   }
   REXLOG_WARN("[nativo] C5a: desenfoque tras el coche: la biblioteca no trae el shader de velocidad (p_003929)");
 }
+// Whether the module declares the specialization constant `id` (OpDecorate SpecId); DXC drops the ones it does not use.
+static bool TieneConstanteFh2(const std::vector<uint32_t>& spirv, uint32_t id) {
+  constexpr uint32_t kDecorateSpecId = (4u << 16) | 71u;
+  for (size_t i = 5; i < spirv.size();) {
+    const uint32_t palabras = spirv[i] >> 16;
+    if (palabras == 0 || i + palabras > spirv.size()) break;
+    if (spirv[i] == kDecorateSpecId && spirv[i + 2] == 1 && spirv[i + 3] == id) return true;
+    i += palabras;
+  }
+  return false;
+}
+// The game's booleans a pixel shader branches on (EntradaShader::fh2_booleanos), from its control flow: 48-bit
+// instructions, two in every three words, up to the first EXEC's address. 0 if the SPIR-V has no g_Fh2Booleanos
+// (specialization constant 121, shader_common.h): fixing them would only repeat pipelines.
+static uint32_t BooleanosFh2(const std::vector<uint32_t>& microcodigo, const std::vector<uint32_t>& spirv) {
+  if (!TieneConstanteFh2(spirv, 121)) return 0;
+  uint32_t mascara = 0;
+  size_t fin = microcodigo.size() / 3;  // in instruction slots; the first EXEC's address ends the control flow
+  for (size_t slot = 0; slot < fin; ++slot) {
+    const uint32_t* w = &microcodigo[slot * 3];
+    const uint32_t cf[2][2] = {{w[0], w[1] & 0xFFFF}, {(w[1] >> 16) | (w[2] << 16), w[2] >> 16}};
+    for (const auto& c : cf) {
+      const uint32_t opcode = c[1] >> 12;
+      const bool exec = (opcode >= 1 && opcode <= 6) || opcode == 13 || opcode == 14;
+      if (exec && (c[0] & 0xFFF)) fin = std::min<size_t>(fin, c[0] & 0xFFF);
+      if (opcode == 3 || opcode == 4 || opcode == 13 || opcode == 14 || opcode == 9 || opcode == 11) {
+        const uint32_t b = (c[1] >> 2) & 0xFF;
+        if (b >= 128 && b < 144) mascara |= 1u << (b - 128);
+        if (b == 228) mascara |= 1u << 16;
+      }
+    }
+  }
+  return mascara;
+}
 #endif
 
 bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
@@ -451,6 +485,9 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
   const auto& shaders = d.biblioteca.shaders();
   uint32_t con_kill = 0, sin_kill = 0;
   uint32_t con_mapa_sombras = 0, con_minimo = 0;  // nfsmw_nativo_sombra_minimo
+#if defined(FH2_RECOMP)
+  uint32_t fh2_con_booleanos = 0, fh2_con_atajos = 0;
+#endif
   d.entradas.clear();
   d.entradas.reserve(shaders.size());
   uint32_t vertex = 0, pixel = 0;
@@ -492,6 +529,10 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
         }
       }
     } else {
+      e.fh2_booleanos = BooleanosFh2(e.microcodigo, shaders[i].spirv);
+      fh2_con_booleanos += e.fh2_booleanos ? 1 : 0;
+      e.fh2_atajos = TieneConstanteFh2(shaders[i].spirv, 122);
+      fh2_con_atajos += e.fh2_atajos ? 1 : 0;
       // Samplers the table does not list but the microcode fetches: the renderer binds a texture only for listed
       // ones (the translator names them s<slot>).
       uint32_t slots = SlotsDeTexturas(e.microcodigo) & 0xFFFF;
@@ -533,6 +574,14 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
   }
   d.cache.clear();
   d.cargada = !d.entradas.empty();
+#if defined(FH2_RECOMP)
+  const uint32_t version = d.biblioteca.version();
+  REXLOG_INFO("[fh2 nativo] shader library version: {}",
+              version ? fmt::format("{}.{}.{}", version / 10000, version / 100 % 100, version % 100)
+                      : std::string("none (from before 0.5.1)"));
+  REXLOG_INFO("[fh2 nativo] booleanos fijables: {} pixel shaders; con atajos: {}", fh2_con_booleanos,
+              fh2_con_atajos);
+#endif
   REXLOG_INFO("[nativo] C5a: biblioteca con {} shaders ({} vertex, {} pixel); {} grupos con el "
               "mismo microcodigo, {} de ellos con SPIR-V distinto",
               d.entradas.size(), vertex, pixel, repetidos, repetidos_distintos);

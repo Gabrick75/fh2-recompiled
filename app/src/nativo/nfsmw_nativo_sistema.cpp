@@ -418,6 +418,14 @@ REXCVAR_DEFINE_INT32(nfsmw_nativo_oclusion_escala, 0, "NFSMW",
                      "modo de antialiasing que tiene elegido el juego, como en la Xbox 360; 1-16 = fijas, solo pruebas)")
     .range(0, 16)
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+// A fence tells the game that the GPU is done with everything before it, and FH2 reuses its per-draw vertex buffers on
+// that word alone, without looking at the read pointer. The copy thread (nfsmw_nativo_subidas_hilo) may still have
+// vertices of those draws to copy: it then read the next frame's. In the map, the icons were drawn with the geometry of
+// the map tiles: the whole icon sheet flashed over it for a frame (1 to 18 frames in 20 s on the S23, 0.5.0 included).
+REXCVAR_DEFINE_BOOL(fh2_nativo_vallas_esperan_copias, true, "FH2",
+                    "Native renderer: a fence, interrupt or scratch register reaches the game only once the vertices of "
+                    "the draws before it are copied (false = as before, with flashes of wrong geometry)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 #if defined(FH2_RECOMP)
 // A fence the CPU may act on (EVENT_WRITE_SHD, MEM_WRITE, INTERRUPT) while resolve read-backs are still on the GPU:
 // instead of waiting for the GPU there (fh2_nativo_lecturas_antes_de_valla, twice per frame on the S23 Ultra, which
@@ -441,6 +449,9 @@ REXCVAR_DEFINE_INT32(fh2_nativo_anillo_alternar_que, 0, "FH2",
 REXCVAR_DEFINE_STRING(fh2_nativo_biblioteca_dir, "", "FH2",
                       "Native renderer: another folder to look for fh2_shaders.nfsp in when the game is read from a "
                       "disc image (the launcher passes the game folder)")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_STRING(fh2_nativo_biblioteca_archivo, "", "FH2",
+                      "Test: the shader library file to load, whatever the usual places hold (empty = the usual places)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_BOOL(fh2_nativo_lecturas_diferidas, true, "FH2",
                     "Native renderer: hold fences behind pending read-backs instead of waiting for the GPU")
@@ -850,6 +861,11 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       }
 #endif
     }
+#if defined(FH2_RECOMP)
+    if (const std::string otra = REXCVAR_GET(fh2_nativo_biblioteca_archivo); !otra.empty()) {
+      biblioteca = otra;
+    }
+#endif
     if (shaders_.Cargar(biblioteca)) {
       ActivarGanchos(&shaders_);  // step C5b: shader objects and Draw* records
     }
@@ -1266,6 +1282,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       const uint32_t n = indice - rex::graphics::XE_GPU_REG_SCRATCH_REG0;
       if ((UINT32_C(1) << n) & registros_[rex::graphics::XE_GPU_REG_SCRATCH_UMSK]) {
         const uint32_t direccion = registros_[rex::graphics::XE_GPU_REG_SCRATCH_ADDR] + n * 4;
+        EsperarCopiasAntesDeAvisar();
         rex::memory::store_and_swap<uint32_t>(memory_->TranslatePhysical(direccion), valor);
         SumarSoloAnillo(escrituras_memoria_);
       }
@@ -1713,7 +1730,16 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     EscribirMemoriaYa(direccion, valor);
   }
 
+  // fh2_nativo_vallas_esperan_copias. Only the ring has copies of its own to wait for (the vblank interrupt comes from
+  // another thread); with none pending it costs two loads.
+  void EsperarCopiasAntesDeAvisar() {
+    if (vallas_esperan_copias_ && destinos_ && std::this_thread::get_id() == hilo_anillo_id_) {
+      destinos_->EsperarSubidas();
+    }
+  }
+
   void EscribirMemoriaYa(uint32_t direccion, uint32_t valor) {
+    EsperarCopiasAntesDeAvisar();
     const uint32_t ordenado = xenos::GpuSwap(valor, static_cast<xenos::Endian>(direccion & 0x3));
     std::memcpy(memory_->TranslatePhysical(direccion & ~uint32_t(0x3)), &ordenado, sizeof(ordenado));
     SumarSoloAnillo(escrituras_memoria_);
@@ -1732,6 +1758,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   }
 
   void InterrupcionYa(uint32_t fuente, uint32_t cpu) {
+    EsperarCopiasAntesDeAvisar();
     const uint32_t callback = callback_.load(std::memory_order_acquire);
     if (!callback || !dispatcher_) {
       return;
@@ -5747,6 +5774,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   uint64_t cronometro_paquetes_ = 0;
   std::array<uint64_t, 128> tiempo_opcode_ns_{};
   std::array<uint64_t, 128> cuenta_opcode_{};
+  const bool vallas_esperan_copias_ = REXCVAR_GET(fh2_nativo_vallas_esperan_copias);
   // WAIT_REG_MEM per polled register or address since the last report.
   struct Espera {
     uint64_t veces = 0;
