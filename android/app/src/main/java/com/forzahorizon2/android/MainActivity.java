@@ -180,6 +180,7 @@ public final class MainActivity extends AppCompatActivity {
         }
         if (!intent.getBooleanExtra("fh2.banco", false)) return;
         Intent game = new Intent(this, GameActivity.class);
+        game.putExtra("fh2.banco", true);  // a test run: no save copy, no old copy or log deleted
         String[] extra = intent.getStringArrayExtra("fh2.args");
         if (extra != null) game.putExtra("fh2.args", extra);
         String resolution = intent.getStringExtra("fh2.resolucao");  // a percentage, 480p, 720p or native, this run only
