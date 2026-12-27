@@ -575,6 +575,10 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
   d.cache.clear();
   d.cargada = !d.entradas.empty();
 #if defined(FH2_RECOMP)
+  const uint32_t version = d.biblioteca.version();
+  REXLOG_INFO("[fh2 nativo] shader library version: {}",
+              version ? fmt::format("{}.{}.{}", version / 10000, version / 100 % 100, version % 100)
+                      : std::string("none (from before 0.5.1)"));
   REXLOG_INFO("[fh2 nativo] booleanos fijables: {} pixel shaders; con atajos: {}", fh2_con_booleanos,
               fh2_con_atajos);
 #endif

@@ -168,9 +168,13 @@ const Shader* BibliotecaShaders::Buscar(std::span<const uint8_t> original) const
   return nullptr;
 }
 
-std::vector<uint8_t> EmpaquetarShaders(std::vector<Shader> shaders) {
+std::vector<uint8_t> EmpaquetarShaders(std::vector<Shader> shaders, uint32_t version) {
   Exigir(!shaders.empty() && shaders.size() <= kMaxShaders, "Cantidad de shaders fuera de limites");
-  for (auto& s : shaders) Validar(s);
+  Exigir(version <= 0xFFFF, "Version de la biblioteca fuera de limites");
+  for (auto& s : shaders) {
+    Validar(s);
+    s.spirv[2] = (s.spirv[2] & 0xFFFF0000u) | version;
+  }
   std::sort(shaders.begin(), shaders.end(), Menor);
   std::vector<uint8_t> cuerpo;
   uint32_t cantidad = 0;

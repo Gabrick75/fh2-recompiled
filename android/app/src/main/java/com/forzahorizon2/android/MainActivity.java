@@ -915,7 +915,9 @@ public final class MainActivity extends AppCompatActivity {
             rendererOptions.addView(ui.header(tr(R.string.requirement)));
             rendererOptions.addView(ui.group(ui.statusRow(tr(R.string.shader_library),
                     tr(R.string.fh2_shaders_nfsp_next_to_the, GAME_FOLDER_NAME),
-                    library == ShaderLibrary.FOUND, tr(library == ShaderLibrary.FOUND ? R.string.found
+                    library == ShaderLibrary.FOUND ? Menu.GREEN : library == ShaderLibrary.OUTDATED ? Menu.AMBER : Menu.RED,
+                    tr(library == ShaderLibrary.FOUND ? R.string.found
+                            : library == ShaderLibrary.OUTDATED ? R.string.library_outdated
                             : library == ShaderLibrary.OLD ? R.string.library_old
                             : library == ShaderLibrary.DAMAGED ? R.string.library_damaged : R.string.missing_2))));
 
@@ -2360,6 +2362,18 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         }
     }
 
+    // A library from an older version of the app: the game plays with it, so this only tells the player.
+    private void showLibraryOutdated() {
+        String version = ShaderLibrary.version(shaderLibrary(this));
+        showChoices(tr(R.string.library_outdated_title),
+                tr(R.string.library_outdated_message, version != null ? version : tr(R.string.library_no_version),
+                        BuildConfig.SHADER_LIBRARY, shaderLibrary(this).getPath()),
+                new String[] {tr(R.string.back), tr(R.string.how_to_update), tr(R.string.play_anyway)},
+                () -> { },
+                () -> openLink(PROJECT_URL + "/blob/main/" + tr(R.string.shader_tutorial_file)),
+                () -> startActivity(new Intent(this, GameActivity.class)));
+    }
+
     private static String emulatedUnsupportedMessage() {
         return tr(R.string.this_phone_s_gpu_lacks_a);
     }
@@ -2406,6 +2420,10 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                             .setNeutralButton(tr(R.string.play_anyway),
                                     (dialog, which) -> startActivity(new Intent(this, GameActivity.class)))
                             .show();
+                    return;
+                }
+                if (!nativeBlocked && library == ShaderLibrary.OUTDATED) {
+                    showLibraryOutdated();
                     return;
                 }
                 if (nativeBlocked || library != ShaderLibrary.FOUND) {

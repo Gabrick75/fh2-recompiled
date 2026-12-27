@@ -27,6 +27,8 @@ class BibliotecaShaders {
   // For fixes applied right after loading. Words may be replaced, never added or removed: pointers returned by
   // Buscar and the sizes stay valid.
   std::vector<Shader>& shaders_editables() { return shaders_; }
+  // The version it was packed with (EmpaquetarShaders), 0 in libraries from before there was one.
+  uint32_t version() const { return shaders_.empty() ? 0 : shaders_[0].spirv[2] & 0xFFFF; }
 
  private:
   std::vector<Shader> shaders_;
@@ -34,6 +36,8 @@ class BibliotecaShaders {
 
 // Versioned local format, little-endian, with integrity checks.
 // It contains private data derived from the game; it is not embedded in the executable.
-std::vector<uint8_t> EmpaquetarShaders(std::vector<Shader> shaders);
+// `version` (16 bits: 501 for 0.5.1) goes in the SPIR-V headers, in the low half of the generator word, which is the
+// generator's own version and DXC leaves at 0. A field of the file's own would make the apps up to 0.5.0 reject it.
+std::vector<uint8_t> EmpaquetarShaders(std::vector<Shader> shaders, uint32_t version);
 
 }  // namespace nfsmw::native

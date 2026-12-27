@@ -417,6 +417,11 @@
     <string name="car_mod_download_failed" formatted="false">La descarga falló. Inténtalo de nuevo.</string>
     <string name="car_mod_wrong_file" formatted="false">Este no es el archivo esperado (Forza Horizon XE mod v1.2 BETA.7z, 910 MB). Inténtalo de nuevo desde la página del mod.</string>
     <string name="library_old">Desactualizada</string>
+    <string name="library_outdated">Versión antigua</string>
+    <string name="library_outdated_title">La biblioteca de shaders es de una versión antigua</string>
+    <string name="library_outdated_message">Tu biblioteca: %1$s\nEsta versión de la app usa: %2$s\n\nSe puede jugar con ella, pero sin las últimas mejoras de rendimiento y correcciones de los shaders. Para actualizarla, vuelve a crear la biblioteca con la versión actual del proyecto y reemplaza:\n%3$s</string>
+    <string name="library_no_version">sin número de versión (anterior a la 0.5.1)</string>
+    <string name="how_to_update">Cómo actualizarla</string>
     <string name="library_damaged">Dañada</string>
     <string name="black_screen_title">El juego se abriría con la pantalla negra</string>
     <string name="black_screen_library_missing">El renderizador nativo necesita la biblioteca de shaders, y no hay un fh2_shaders.nfsp en:\n%1$s\n\nSin ella el juego funciona y suena, pero no dibuja nada. Copia el archivo ahí, con ese nombre exacto.</string>

@@ -90,8 +90,10 @@ final class Diagnostics {
         File library = MainActivity.shaderLibrary(context);
         if (!library.isFile()) return "não encontrada (" + library.getPath() + ")";
         long bytes = library.length();
+        String version = ShaderLibrary.version(library);
         return library.getPath() + " - " + bytes + " bytes (" + String.format(Locale.US, "%.1f", bytes / 1048576.0)
-                + " MB), modificada em " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+                + " MB), versão " + (version != null ? version : "sem número") + " (o app usa a " + BuildConfig.SHADER_LIBRARY
+                + "), modificada em " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
                 .format(new Date(library.lastModified()));
     }
 
