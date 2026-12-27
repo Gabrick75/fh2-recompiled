@@ -266,6 +266,12 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_booleanos_fijos, true, "FH2",
                     "Native renderer: the game's shader switches fixed in the pipelines instead of tested per pixel");
 REXCVAR_DEFINE_INT32(fh2_nativo_booleanos_fijos_alternar_s, 0, "FH2",
                      "Measurement: switch fh2_nativo_booleanos_fijos every N seconds (0 = off)");
+// What the pipeline can take for granted (shader_common.h, g_Fh2Atajos): exponent adjust 0 in all the draw's textures, and
+// the cube maps' size from the shared constants.
+REXCVAR_DEFINE_BOOL(fh2_nativo_atajos, true, "FH2",
+                    "Native renderer: skip the texture exponent when it is 0 and the per-pixel cube map size query");
+REXCVAR_DEFINE_INT32(fh2_nativo_atajos_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_atajos every N seconds (0 = off)");
 REXCVAR_DEFINE_INT32(fh2_nativo_omitir_categorias, 0, "FH2",
                      "Native renderer (FPS test): bit mask of pass categories whose draws are skipped: 1 others, "
                      "4 scene (1280 with depth), 8 reflection (640), 16 cube and blur (320), 32 smaller, 256 1280 "
@@ -4832,6 +4838,14 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       const uint32_t* b = compartidas + kPalabraFh2Booleanos;
       const uint32_t valor = (b[128 / 32] & 0xFFFF) | (((b[228 / 32] >> (228 % 32)) & 1) << 16);
       clave.muestras_reserva |= 0x80000000u | ((valor & ps->fh2_booleanos) << 1);
+    }
+    // Bits 29-30: g_Fh2Atajos' bits 1 (cube map size) and 0 (no texture has an exponent).
+    if (ps && ps->fh2_atajos && Fh2Atajos()) {
+      uint32_t exponentes = 0;
+      for (const SamplerShader& sampler : ps->samplers) {
+        if (sampler.registro < 16) exponentes |= compartidas[kPalabraFh2ExpAjuste + sampler.registro];
+      }
+      clave.muestras_reserva |= (inv_tamano_tex_ ? 0x20000000u : 0u) | (exponentes ? 0u : 0x40000000u);
     }
 #endif
     std::copy(std::begin(pase_formatos_), std::end(pase_formatos_), std::begin(clave.formatos));
@@ -10650,27 +10664,38 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return fh2_fijos_;
   }
 
-  // fh2_nativo_booleanos_fijos, or its state in this window of the measurement.
-  bool Fh2BooleanosFijos() {
-    if (fh2_bool_fotograma_ != fotograma_) {
-      fh2_bool_fotograma_ = fotograma_;
-      const int32_t alternar = REXCVAR_GET(fh2_nativo_booleanos_fijos_alternar_s);
-      bool fijos = REXCVAR_GET(fh2_nativo_booleanos_fijos);
+  // An option, or its state in this window of its measurement (switched every `alternar` seconds, fps in the log).
+  struct Fh2Alternado {
+    bool valor = true;
+    uint64_t fotograma = UINT64_MAX, desde = 0;
+    std::chrono::steady_clock::time_point cambio = std::chrono::steady_clock::now();
+  };
+  bool Fh2Alternar(Fh2Alternado& a, bool opcion, int32_t alternar, const char* nombre) {
+    if (a.fotograma != fotograma_) {
+      a.fotograma = fotograma_;
       if (alternar > 0) {
         const auto ahora = std::chrono::steady_clock::now();
         const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(ahora - fh2_fijos_inicio_).count();
-        fijos = (segundos / alternar) % 2 == 1;
-        if (fijos != fh2_bool_) {
-          const double s = std::chrono::duration<double>(ahora - fh2_bool_cambio_).count();
-          REXLOG_INFO("[fh2 nativo] booleanos fijos A/B: {} {:.2f} fps", fh2_bool_ ? "FIJOS" : "GENERICOS",
-                      double(fotograma_ - fh2_bool_desde_) / std::max(s, 1e-3));
-          fh2_bool_cambio_ = ahora;
-          fh2_bool_desde_ = fotograma_;
+        opcion = (segundos / alternar) % 2 == 1;
+        if (opcion != a.valor) {
+          const double s = std::chrono::duration<double>(ahora - a.cambio).count();
+          REXLOG_INFO("[fh2 nativo] {} A/B: {} {:.2f} fps", nombre, a.valor ? "FIJOS" : "GENERICOS",
+                      double(fotograma_ - a.desde) / std::max(s, 1e-3));
+          a.cambio = ahora;
+          a.desde = fotograma_;
         }
       }
-      fh2_bool_ = fijos;
+      a.valor = opcion;
     }
-    return fh2_bool_;
+    return a.valor;
+  }
+  bool Fh2BooleanosFijos() {
+    return Fh2Alternar(fh2_bool_, REXCVAR_GET(fh2_nativo_booleanos_fijos),
+                       REXCVAR_GET(fh2_nativo_booleanos_fijos_alternar_s), "booleanos fijos");
+  }
+  bool Fh2Atajos() {
+    return Fh2Alternar(fh2_atajos_, REXCVAR_GET(fh2_nativo_atajos), REXCVAR_GET(fh2_nativo_atajos_alternar_s),
+                       "atajos");
   }
 #endif
 
@@ -15126,14 +15151,17 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     pipelines_.emplace(huella, std::make_pair(clave, pipeline));
     ++pipelines_por_modo_[clave.relleno2 & 3];  // Dynamic state report
 #if defined(FH2_RECOMP)
-    if (clave.muestras_reserva & 0x80000000u) {
+    if (clave.muestras_reserva & 0xE0000000u) {
       ClavePipeline base = clave;
       base.muestras_reserva &= 1u;
-      fh2_bool_bases_.insert(XXH3_64bits(&base, sizeof(base)));
+      const bool nueva = fh2_bool_bases_.insert(XXH3_64bits(&base, sizeof(base))).second;
       ++fh2_bool_creados_;
-      REXLOG_INFO("[fh2 nativo] booleanos fijos: PS n{} lee {:05X} valor {:05X}, {:.1f} ms; {} pipelines, {} sin fijar",
-                  p.ps->numero, p.ps->fh2_booleanos, (clave.muestras_reserva >> 1) & 0x1FFFF,
-                  double(ns_creacion) / 1e6, fh2_bool_creados_, fh2_bool_bases_.size());
+      if (!nueva || fh2_bool_creados_ % 50 == 0) {
+        REXLOG_INFO("[fh2 nativo] constantes fijas: PS n{} booleanos {:05X} de {:05X}, atajos {}, {:.1f} ms; {} pipelines, "
+                    "{} sin fijar", p.ps->numero, (clave.muestras_reserva >> 1) & 0x1FFFF, p.ps->fh2_booleanos,
+                    (clave.muestras_reserva >> 29) & 3, double(ns_creacion) / 1e6, fh2_bool_creados_,
+                    fh2_bool_bases_.size());
+      }
     }
 #endif
     if (pipelines_directa_ && pipeline != VK_NULL_HANDLE) {  // the same pair as the map
@@ -15164,8 +15192,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // Constants 2 on, with fh2_nativo_elementos_fijos: a flag, three words per declared vertex element and the remaps.
     // A constant the module does not have (an older library) is ignored.
     constexpr uint32_t kFijos = 3 + 32 * 3 + 22;
-    std::array<uint32_t, kFijos + 1> valores{clave.especializacion, clave.relleno};
-    std::array<VkSpecializationMapEntry, kFijos + 1> mapas;
+    std::array<uint32_t, kFijos + 2> valores{clave.especializacion, clave.relleno};
+    std::array<VkSpecializationMapEntry, kFijos + 2> mapas;
     for (uint32_t i = 0; i < kFijos; ++i) {
       mapas[i] = {i, i * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
     }
@@ -15181,6 +15209,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     if (clave.muestras_reserva & 0x80000000u) {  // constant 121: the pixel shader's booleans
       mapas[n_valores] = {121, n_valores * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
       valores[n_valores++] = 0x80000000u | ((clave.muestras_reserva >> 1) & 0x1FFFF);
+    }
+    if (clave.muestras_reserva & 0x60000000u) {  // constant 122: the shortcuts
+      mapas[n_valores] = {122, n_valores * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
+      valores[n_valores++] = ((clave.muestras_reserva >> 30) & 1) | (((clave.muestras_reserva >> 29) & 1) << 1);
     }
     const VkSpecializationInfo especializacion{n_valores, mapas.data(), n_valores * sizeof(uint32_t), valores.data()};
 #else
@@ -16436,9 +16468,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   EntradaVertices entrada_;
 #if defined(FH2_RECOMP)
   bool fh2_fijos_ = true;  // Fh2ElementosFijos
-  bool fh2_bool_ = true;  // Fh2BooleanosFijos
-  uint64_t fh2_bool_fotograma_ = UINT64_MAX, fh2_bool_desde_ = 0;
-  std::chrono::steady_clock::time_point fh2_bool_cambio_ = std::chrono::steady_clock::now();
+  Fh2Alternado fh2_bool_, fh2_atajos_;  // Fh2BooleanosFijos, Fh2Atajos
   // Pipelines created with fixed booleans, and how many there would be without them (keys with those bits cleared).
   std::unordered_set<uint64_t> fh2_bool_bases_;
   uint32_t fh2_bool_creados_ = 0;

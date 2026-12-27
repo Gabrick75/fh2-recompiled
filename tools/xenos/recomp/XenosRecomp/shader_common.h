@@ -162,7 +162,8 @@ struct Fh2Punto
 #define FH2_BUCLE(ID) (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BUCLES + (ID) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BUCLES + (ID) * 4))
 
 #define g_Booleans                 (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(256) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 256))
-#define g_SwappedTexcoords         (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(260) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 260))
+// FH2: the renderer always wrote 0 here (nothing swaps the guest's texture coordinates), and 1679 vertex shaders tested it.
+#define g_SwappedTexcoords         0u
 #define g_HalfPixelOffset          (NFSMW_UBO ? float2(NFSMW_COMPARTIDA_FLOAT(264), NFSMW_COMPARTIDA_FLOAT(268)) : vk::RawBufferLoad<float2>(g_PushConstants.SharedConstants + 264))
 #define g_AlphaThreshold           (NFSMW_UBO ? NFSMW_COMPARTIDA_FLOAT(272) : vk::RawBufferLoad<float>(g_PushConstants.SharedConstants + 272))
 // NFSMW: alpha test function (RB_COLORCONTROL.alpha_func): 0 never, 1 <, 2 ==, 3 <=,
@@ -246,6 +247,13 @@ FH2_FIJO(119, g_Fh2R_20) FH2_FIJO(120, g_Fh2R_21)
 #define FH2_BOOLEANO_FIJABLE(ID) (((ID) >= 128 && (ID) < 144) || (ID) == 228)
 #define FH2_BOOLEANO_BIT(ID) ((ID) == 228 ? 16 : ((ID) & 15))
 #define FH2_BOOLEANO(ID) ((FH2_BOOLEANO_FIJABLE(ID) && (g_Fh2Booleanos >> 31) != 0) ? ((g_Fh2Booleanos >> FH2_BOOLEANO_BIT(ID)) & 1) : FH2_BOOLEANO_VIVO(ID))
+/*
+ * FH2: shortcuts the renderer knows are exact for the pipeline (fh2_nativo_atajos). Bit 0: every texture the pixel shader
+ * samples has exp_adjust 0, so the product by 2^0 goes away. Bit 1: a cube map's size comes from the shared constants
+ * (g_*_InvTamano, the host image's in every path of PrepararTextura) instead of being queried in every pixel.
+ */
+[[vk::constant_id(122)]] const uint g_Fh2Atajos = 0;
+#define FH2_EXP_AJUSTE(BYTES) ((g_Fh2Atajos & 1) != 0 ? 1.0 : exp2(float(int(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_EXP + (BYTES))))))
 #define FH2_ELEMENTO0(N) (g_Fh2Fijos != 0 ? g_Fh2E0_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + (N) * 8))
 #define FH2_ELEMENTO1(N) (g_Fh2Fijos != 0 ? g_Fh2E1_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + (N) * 8 + 4))
 #define FH2_ELEMENTO2(N) (g_Fh2Fijos != 0 ? g_Fh2E2_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_SWIZZLES + (N) * 4))
@@ -615,7 +623,7 @@ struct CubeMapData
     uint cubeMapIndex;
 };
 
-float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData)
+float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, float3 texCoord, inout CubeMapData cubeMapData, float2 invSize)
 {
     TextureCube<float4> texture = g_TextureCubeDescriptorHeap[resourceDescriptorIndex];
     uint index = uint(texCoord.z);
@@ -650,9 +658,18 @@ float4 tfetchCube(uint resourceDescriptorIndex, uint samplerDescriptorIndex, flo
     float scale = 0.5 / max(face.x * face.x, 1e-20);
     float2 stDx = (faceDx.yz * face.x - face.yz * faceDx.x) * scale;
     float2 stDy = (faceDy.yz * face.x - face.yz * faceDy.x) * scale;
-    uint width, height, levels;
-    texture.GetDimensions(0, width, height, levels);
-    float rho = max(length(stDx), length(stDy)) * float(width);
+    float size;
+    [branch] if ((g_Fh2Atajos & 2) != 0)
+    {
+        size = 1.0 / max(invSize.x, 1.0 / 16384.0); // 0: a texture that could not be prepared (the empty one)
+    }
+    else
+    {
+        uint width, height, levels;
+        texture.GetDimensions(0, width, height, levels);
+        size = float(width);
+    }
+    float rho = max(length(stDx), length(stDy)) * size;
     return texture.SampleLevel(g_SamplerDescriptorHeap[samplerDescriptorIndex], direction, log2(max(rho, 1e-20)));
 #endif
 }

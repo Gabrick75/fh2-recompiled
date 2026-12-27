@@ -75,6 +75,7 @@ struct EntradaShader {
   // Pixel shader: the game's booleans its control flow reads, in the layout of the specialization constant
   // g_Fh2Booleanos (shader_common.h): bits 0-15 = 128-143, bit 16 = 228. For fh2_nativo_booleanos_fijos.
   uint32_t fh2_booleanos = 0;
+  bool fh2_atajos = false;  // pixel shader: its SPIR-V has g_Fh2Atajos (constant 122), for fh2_nativo_atajos
   // The procedural vegetation's vertex shaders (PROC_VEGETATION_*, PROC_WORLD_VEGETATION_*): the register of their
   // FadeValues (x and y: the distances in metres between which each plant fades out), for fh2_mundo_grama; -1 in the
   // other shaders.

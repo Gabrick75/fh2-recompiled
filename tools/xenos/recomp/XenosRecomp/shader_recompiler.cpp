@@ -544,7 +544,11 @@ void ShaderRecompiler::recompile(const TextureFetchInstruction& instr, bool bicu
         print(", float2({}, {}), {}_InvTamano", instr.offsetX * 0.5f, instr.offsetY * 0.5f, constNamePtr);
         break;
     case TextureDimension::TextureCube:
+#ifdef FH2_RECOMP
+        print(", cubeMapData, {}_InvTamano", constNamePtr);
+#else
         out += ", cubeMapData";
+#endif
         break;
     }
 
@@ -1495,8 +1499,12 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
                 const uint32_t bi = FH2_BYTES_INV_TAMANO(slot);
                 println("#define {}_InvTamano (NFSMW_UBO ? float2(NFSMW_COMPARTIDA_FLOAT({}), NFSMW_COMPARTIDA_FLOAT({})) : vk::RawBufferLoad<float2>(g_PushConstants.SharedConstants + {}))",
                     constantName, bi, bi + 4, bi);
-                println("#define {}_ExpAjuste exp2(float(int(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_EXP + {}))))", constantName,
-                    slot * 4);
+                // g_Fh2Atajos speaks of the pixel shader's textures only.
+                if (isPixelShader)
+                    println("#define {}_ExpAjuste FH2_EXP_AJUSTE({})", constantName, slot * 4);
+                else
+                    println("#define {}_ExpAjuste exp2(float(int(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_EXP + {}))))", constantName,
+                        slot * 4);
                 fh2Textura1D(out, constantName);
                 samplers.emplace(slot, constantName);
                 break;
@@ -1550,7 +1558,10 @@ void ShaderRecompiler::recompile(const uint8_t* shaderData, const std::string_vi
         const uint32_t bi = FH2_BYTES_INV_TAMANO(slot);
         println("#define s{}_InvTamano (NFSMW_UBO ? float2(NFSMW_COMPARTIDA_FLOAT({}), NFSMW_COMPARTIDA_FLOAT({})) : vk::RawBufferLoad<float2>(g_PushConstants.SharedConstants + {}))",
             n, bi, bi + 4, bi);
-        println("#define s{}_ExpAjuste exp2(float(int(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_EXP + {}))))", n, slot * 4);
+        if (isPixelShader)
+            println("#define s{}_ExpAjuste FH2_EXP_AJUSTE({})", n, slot * 4);
+        else
+            println("#define s{}_ExpAjuste exp2(float(int(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_EXP + {}))))", n, slot * 4);
         fh2Textura1D(out, fmt::format("s{}", n));
     }
 #endif
