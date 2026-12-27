@@ -182,6 +182,19 @@ REXCVAR_DEFINE_DOUBLE(present_hdr_display_min_nits, 0.0, "UI/Presenter",
 // pass, so it is meant for present_effect=bilinear, the only one with a single pass.
 REXCVAR_DECLARE(int32_t, present_effect_alternate_s);  // presenter.cpp
 
+/*
+ * Phones are portrait panels, so a game in landscape hands the compositor buffers it has to rotate. The display
+ * hardware of the cheaper chips cannot (Moto G9 Play, Snapdragon 662: dumpsys SurfaceFlinger shows the game's layer as
+ * CLIENT, ROT_90), and then SurfaceFlinger composes every frame of the game with the GPU the game is short of. Taking
+ * the display's transform and turning the image in a last pass of our own lets the display hardware read it directly.
+ */
+REXCVAR_DEFINE_BOOL(present_prerotate, false, "UI/Presenter",
+                    "Android: present the image already rotated as the panel is, so that the display hardware can "
+                    "show it without the compositor using the GPU");
+REXCVAR_DEFINE_INT32(present_prerotate_alternate_s, 0, "UI/Presenter",
+                     "Test: alternate present_prerotate off/on every this many seconds (each change recreates the "
+                     "swapchain and is logged). 0 = use the cvar");
+
 REXCVAR_DEFINE_BOOL(present_nearest, false, "UI/Presenter",
                     "Sample the guest output with nearest filtering (no upscaling filter), with "
                     "present_effect=bilinear")
@@ -426,6 +439,7 @@ namespace shaders {
 #include "../shaders/vulkan_spirv/guest_output_triangle_strip_rect_vs.h"
 // tools/compilar_shaders.sh, from ../shaders/hdr_output.ps.glsl and hdr_ui_mask.ps.glsl.
 #include "../shaders/vulkan_spirv/hdr_output_ps.h"
+#include "../shaders/vulkan_spirv/sdr_rotate_ps.h"
 #include "../shaders/vulkan_spirv/hdr_ui_mask_ps.h"
 }  // namespace shaders
 
@@ -462,6 +476,19 @@ std::atomic<bool> hdr_output_pq_dataspace = false;
 // only takes 8-bit buffers and tone-maps HDR10 down to SDR before it, which washed the image out on the
 // Odin 2 Portal. The S23 Ultra's panel is portrait too, so the game in landscape is rotated.
 std::atomic<uint32_t> hdr_output_rotation = 0;
+
+// Whether the swapchain should be pre-rotated now (present_prerotate and its test).
+bool PrerotateWanted() {
+  const int32_t period = REXCVAR_GET(present_prerotate_alternate_s);
+  if (period <= 0) {
+    return REXCVAR_GET(present_prerotate);
+  }
+  static const auto start = std::chrono::steady_clock::now();
+  const auto s = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count();
+  return (s / period) % 2 != 0;
+}
+// What the current swapchain was created for: a change of PrerotateWanted recreates it (PaintAndPresentImpl).
+std::atomic<bool> prerotate_applied = false;
 
 VkExtent2D HdrSwapchainImageExtent(VkExtent2D extent) {
   return hdr_output_rotation.load(std::memory_order_relaxed) ? VkExtent2D{extent.height, extent.width}
@@ -879,6 +906,7 @@ VulkanPresenter::~VulkanPresenter() {
   }
   util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device, guest_output_paint_vs_);
   util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device, hdr_output_fs_);
+  util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device, sdr_rotate_fs_);
   util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device, hdr_ui_mask_fs_);
   for (VkPipelineLayout& pipeline_layout : guest_output_paint_pipeline_layouts_) {
     util::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device, pipeline_layout);
@@ -1621,7 +1649,9 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
 
   // Update the render pass to the new format. With an HDR swapchain, it draws into the SDR stand-ins,
   // and the last pass samples them.
-  const bool hdr = paint_context_.swapchain_hdr;
+  paint_context_.swapchain_prerotated =
+      !paint_context_.swapchain_hdr && hdr_output_rotation.load(std::memory_order_relaxed) != 0;
+  const bool hdr = paint_context_.uses_stand_in();
   const VkFormat render_pass_format = hdr ? PaintContext::kHdrStandInFormat : new_swapchain_format;
   if (paint_context_.swapchain_render_pass_format != render_pass_format ||
       paint_context_.swapchain_render_pass_hdr != hdr) {
@@ -2337,11 +2367,14 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
           : VK_SURFACE_TRANSFORM_INHERIT_BIT_KHR;
   uint32_t rotation = 0;
 #if REX_PLATFORM_ANDROID
+  const bool prerotate = PrerotateWanted();
+  prerotate_applied.store(prerotate, std::memory_order_relaxed);
   // HDR10 only reaches the panel unrotated: take the display's transform and rotate in the last pass,
   // which alone writes the HDR swapchain. The rest of the presenter keeps the unrotated extent
   // (image_extent_out). The relative swapchain too: the compositor's rotation is the same path, and a
   // pre-rotated buffer is the cheapest one for the display either way.
-  if (hdr_out && (hdr_pq || hdr_relative) &&
+  // SDR too with present_prerotate.
+  if ((hdr_out ? (hdr_pq || hdr_relative) : prerotate) &&
       (surface_capabilities.supportedTransforms & surface_capabilities.currentTransform)) {
     const VkExtent2D rotated = {image_extent.height, image_extent.width};
     const bool fits = rotated.width <= max_framebuffer_extent.width &&
@@ -2670,6 +2703,11 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
       (paint_context_.swapchain_hdr || hdr_output_offered.load(std::memory_order_relaxed))) {
     return PaintResult::kNotPresentedConnectionOutdated;
   }
+#if REX_PLATFORM_ANDROID
+  if (PrerotateWanted() != prerotate_applied.load(std::memory_order_relaxed)) {
+    return PaintResult::kNotPresentedConnectionOutdated;
+  }
+#endif
 
   // First mark of the fine-grained breakdown. With the switch off this is just a bool.
   uint64_t perfil = PintadoAhora();
@@ -3451,7 +3489,7 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
 
   dfn.vkCmdEndRenderPass(draw_command_buffer);
 
-  if (paint_context_.swapchain_hdr) {
+  if (paint_context_.uses_stand_in()) {
     // The SDR stand-in, guest output and UI included, to the HDR swapchain: sampled through its sRGB
     // view as linear and scaled so that white is the paper white (scRGB 1.0 is 80 nits), then encoded
     // as HDR10 on Android.
@@ -4070,8 +4108,6 @@ bool VulkanPresenter::CreateHdrSwapchainImages(VkFormat swapchain_format) {
   PaintContext& context = paint_context_;
 
   // The last pass and its pipeline outlive connections with the same swapchain format.
-  assert_true(swapchain_format == PaintContext::kHdrFormat ||
-              swapchain_format == PaintContext::kHdrPqFormat);
   if (context.hdr_render_pass != VK_NULL_HANDLE &&
       context.hdr_render_pass_format != swapchain_format) {
     context.submission_tracker.AwaitAllSubmissionsCompletion();
@@ -4140,13 +4176,15 @@ bool VulkanPresenter::CreateHdrSwapchainImages(VkFormat swapchain_format) {
     return true;
   };
   if (!create_shader_module(shaders::hdr_output_ps, sizeof(shaders::hdr_output_ps), hdr_output_fs_) ||
+      !create_shader_module(shaders::sdr_rotate_ps, sizeof(shaders::sdr_rotate_ps), sdr_rotate_fs_) ||
       !create_shader_module(shaders::hdr_ui_mask_ps, sizeof(shaders::hdr_ui_mask_ps),
                             hdr_ui_mask_fs_)) {
     return false;
   }
   if (context.hdr_pipeline == VK_NULL_HANDLE) {
     context.hdr_pipeline = CreateGuestOutputPaintPipeline(
-        GuestOutputPaintEffect::kBilinear, context.hdr_render_pass, hdr_output_fs_,
+        GuestOutputPaintEffect::kBilinear, context.hdr_render_pass,
+        context.swapchain_hdr ? hdr_output_fs_ : sdr_rotate_fs_,  // the two never share a swapchain format
         guest_output_paint_pipeline_layouts_[kGuestOutputPaintPipelineLayoutIndexHdr]);
     if (context.hdr_pipeline == VK_NULL_HANDLE) {
       return false;
@@ -4184,7 +4222,7 @@ bool VulkanPresenter::CreateHdrSwapchainImages(VkFormat swapchain_format) {
     VkImageCreateInfo image_create_info = {};
     image_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
     // Rendered as UNORM like an SDR swapchain image, sampled as sRGB.
-    image_create_info.flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+    image_create_info.flags = context.swapchain_hdr ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
     image_create_info.imageType = VK_IMAGE_TYPE_2D;
     image_create_info.format = PaintContext::kHdrStandInFormat;
     image_create_info.extent = {context.swapchain_extent.width, context.swapchain_extent.height, 1};
@@ -4207,7 +4245,8 @@ bool VulkanPresenter::CreateHdrSwapchainImages(VkFormat swapchain_format) {
     view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
     view_create_info.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     view_create_info.image = hdr_image.image;
-    view_create_info.format = PaintContext::kHdrStandInSrgbFormat;
+    view_create_info.format =
+        context.swapchain_hdr ? PaintContext::kHdrStandInSrgbFormat : PaintContext::kHdrStandInFormat;
     if (dfn.vkCreateImageView(device, &view_create_info, nullptr, &hdr_image.srgb_view) !=
         VK_SUCCESS) {
       REXLOG_ERROR("VulkanPresenter: Failed to create an HDR output stand-in view");

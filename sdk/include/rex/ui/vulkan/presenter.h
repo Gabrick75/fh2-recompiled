@@ -608,7 +608,11 @@ class VulkanPresenter final : public Presenter {
     std::vector<VkImage> swapchain_images;
     std::vector<SwapchainFramebuffer> swapchain_framebuffers;
     bool swapchain_hdr = false;
-    // Per swapchain image when swapchain_hdr.
+    // An SDR swapchain pre-rotated for the panel (present_prerotate): painted into the stand-ins as well, and turned
+    // by the last pass.
+    bool swapchain_prerotated = false;
+    bool uses_stand_in() const { return swapchain_hdr || swapchain_prerotated; }
+    // Per swapchain image when uses_stand_in().
     std::vector<HdrImage> hdr_images;
   };
 
@@ -866,6 +870,7 @@ class VulkanPresenter final : public Presenter {
       guest_output_paint_pipeline_layouts_ = {};
   VkShaderModule guest_output_paint_vs_ = VK_NULL_HANDLE;
   VkShaderModule hdr_output_fs_ = VK_NULL_HANDLE;
+  VkShaderModule sdr_rotate_fs_ = VK_NULL_HANDLE;
   VkShaderModule hdr_ui_mask_fs_ = VK_NULL_HANDLE;
   std::array<VkShaderModule, size_t(GuestOutputPaintEffect::kCount)> guest_output_paint_fs_ = {};
   // Not compatible with the swapchain render pass even if the format is the
