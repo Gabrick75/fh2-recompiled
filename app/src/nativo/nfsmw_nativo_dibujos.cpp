@@ -1230,6 +1230,8 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_diag_luces, false, "FH2",
 #if defined(FH2_RECOMP)
 REXCVAR_DECLARE(double, fh2_mundo_grama);  // app/src/fh2_mundo.cpp
 REXCVAR_DECLARE(double, fh2_mundo_multidao);
+REXCVAR_DECLARE(int32_t, fh2_mundo_multidao_alternar_s);
+extern std::atomic<bool> g_fh2_multidao_apagada;
 #endif
 REXCVAR_DEFINE_BOOL(fh2_nativo_diag_elementos, false, "FH2",
                     "Native renderer (debug): log each declared vertex element's fetch as the D3D patched it (format, "
@@ -6623,6 +6625,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     ++epoca_subida_;
     ++fotograma_;
 #if defined(FH2_RECOMP)
+    if (const int32_t s = REXCVAR_GET(fh2_mundo_multidao_alternar_s); s > 0 && fh2_sin_multidao_) {
+      g_fh2_multidao_apagada = Fh2Alternar(fh2_multidao_, true, s, "multidao");
+    }
     fh2_diag_textura_ = uint32_t(std::strtoul(REXCVAR_GET(fh2_nativo_diag_textura).c_str(), nullptr, 16));
 #endif
     CerrarFotogramaDeLaGuardiaDelCielo();
@@ -10721,6 +10726,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     bool valor = true;
     uint64_t fotograma = UINT64_MAX, desde = 0;
     std::chrono::steady_clock::time_point cambio = std::chrono::steady_clock::now();
+    double cpu_anillo = 0, cpu_proceso = 0;  // ms, when the window began
   };
   bool Fh2Alternar(Fh2Alternado& a, bool opcion, int32_t alternar, const char* nombre) {
     if (a.fotograma != fotograma_) {
@@ -10731,8 +10737,20 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         opcion = (segundos / alternar) % 2 == 1;
         if (opcion != a.valor) {
           const double s = std::chrono::duration<double>(ahora - a.cambio).count();
-          REXLOG_INFO("[fh2 nativo] {} A/B: {} {:.2f} fps", nombre, a.valor ? "FIJOS" : "GENERICOS",
-                      double(fotograma_ - a.desde) / std::max(s, 1e-3));
+          // CPU time per frame, of this thread (the ring) and of the whole game: unlike the fps, it does not depend on
+          // what limits the frame.
+          const auto cpu_ms = [](clockid_t reloj) {
+            timespec t{};
+            clock_gettime(reloj, &t);
+            return double(t.tv_sec) * 1e3 + double(t.tv_nsec) * 1e-6;
+          };
+          const double anillo = cpu_ms(CLOCK_THREAD_CPUTIME_ID), proceso = cpu_ms(CLOCK_PROCESS_CPUTIME_ID);
+          const double n = double(std::max<uint64_t>(fotograma_ - a.desde, 1));
+          REXLOG_INFO("[fh2 nativo] {} A/B: {} {:.2f} fps, CPU per frame: ring {:.2f} ms, game {:.2f} ms", nombre,
+                      a.valor ? "FIJOS" : "GENERICOS", double(fotograma_ - a.desde) / std::max(s, 1e-3),
+                      (anillo - a.cpu_anillo) / n, (proceso - a.cpu_proceso) / n);
+          a.cpu_anillo = anillo;
+          a.cpu_proceso = proceso;
           a.cambio = ahora;
           a.desde = fotograma_;
         }
@@ -16638,7 +16656,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
 #if defined(FH2_RECOMP)
   bool fh2_fijos_ = true;  // Fh2ElementosFijos
   Fh2Alternado fh2_bool_, fh2_atajos_;  // Fh2BooleanosFijos, Fh2Atajos
-  Fh2Alternado fh2_limpiezas_;
+  Fh2Alternado fh2_limpiezas_, fh2_multidao_;
   uint64_t fh2_limpiezas_enteras_ = 0, fh2_limpiezas_parciales_ = 0;
   std::vector<uint64_t> fh2_stencil_usados_;
   uint64_t fh2_stencil_ultimo_ = 0;

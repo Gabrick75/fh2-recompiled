@@ -25,11 +25,12 @@
 //               shadow, and the launcher hands the native renderer a 0 % shadow map (nfsmw_nativo_sombras_escala),
 //               which is what takes the sun's shadows away: an InGameShadowEnd of 1 m left them on screen in both
 //               renderers
-//   crowd       CrowdSize (1024), Crowds lod0-lod3 (5/20/50/125 m) and SpriteDistance (60 m). Off (0) is the native
-//               renderer's: it skips the crowd's draws (PROC_CHARACTER_* vertex shaders; CrowdSize 0 still left
-//               people in the festival), with the file at 0.25x for either renderer
+//   crowd       CrowdSize (1024), Crowds lod0-lod3 (5/20/50/125 m) and SpriteDistance (60 m). Off (0) makes the
+//               game leave the crowd out (below), with the file at 0.25x; CrowdSize 0 still left people in the
+//               festival. The native renderer also skips any crowd draw (PROC_CHARACTER_* vertex shaders)
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -42,7 +43,9 @@
 #include <rex/filesystem.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/vfs.h>
+#include <rex/hook.h>
 #include <rex/logging.h>
+#include <rex/ppc/func.h>
 #include <rex/runtime.h>
 
 #include "fh2_arquivos.h"
@@ -64,9 +67,64 @@ REXCVAR_DEFINE_DOUBLE(fh2_mundo_sombras, 1.0, "FH2", "World detail: how far shad
     .range(0.0, 4.0)
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
 REXCVAR_DEFINE_DOUBLE(fh2_mundo_multidao, 1.0, "FH2",
-                      "World detail: how many people and how far, 0 (none, native renderer) to 4 times the Xbox 360's")
+                      "World detail: how many people and how far, 0 (none) to 4 times the Xbox 360's")
     .range(0.0, 4.0)
     .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+
+// CROWD OFF (sub_824722E8, sub_82F94408)
+//
+// The open world's people belong to a manager (CProceduralCharacterManager, its pointer at 0x83600D20): far away they are
+// billboards (CProceduralCharacters: sub_8246C6C0, sub_82472BD8, sub_8246A250), near they are skinned and drawn together
+// (sub_8244C148), in the scene and in the depth pass. A thread of the game picks them and animates their skeletons
+// (sub_82F94408, sub_82FAC948). All of them ask sub_824722E8 for the manager, which returns 0 until it has loaded, and
+// then do nothing. With the crowd off it keeps returning 0: no work in the game's threads, no commands for the ring.
+// Two callers do not take a 0: sub_82FA7378 waits for the manager while a track loads, so it gets the real one, and
+// sub_82F94408, which is skipped whole. The scene the manager marks with 1 draws its people with other shaders: the
+// car dealership (PROC_CHARACTER_SKIN_AUTOSHOW), whose people stay.
+//
+// The render scenarios' CrowdDraw control (sub_82F56CD8) is another crowd, Forza Motorsport's: it changes nothing here.
+//
+// False: the crowd is on, or this window of the A/B test (fh2_mundo_multidao_alternar_s) leaves it to the renderer.
+std::atomic<bool> g_fh2_multidao_apagada{false};
+REXCVAR_DEFINE_INT32(fh2_mundo_multidao_alternar_s, 0, "FH2",
+                     "Measurement: with fh2_mundo_multidao at 0, switch every N seconds between the game leaving the "
+                     "crowd out and only skipping its draws in the native renderer (0 = off)");
+
+namespace {
+
+constexpr uint32_t kCrowdManagerPointer = 0x83600D20;
+constexpr uint32_t kCrowdManagerScene = 0x3EAE8;  // 1: the dealership
+constexpr uint32_t kCrowdLoadStart = 0x82FA7378, kCrowdLoadEnd = 0x82FA7CD0;
+
+uint32_t GuestWord(const uint8_t* base, uint32_t address) {
+  return __builtin_bswap32(*reinterpret_cast<const volatile uint32_t*>(base + address));
+}
+
+bool CrowdLeftOut(const uint8_t* base) {
+  if (!g_fh2_multidao_apagada.load(std::memory_order_relaxed)) {
+    return false;
+  }
+  const uint32_t manager = GuestWord(base, kCrowdManagerPointer);
+  return manager && GuestWord(base, manager + kCrowdManagerScene) != 1;
+}
+
+}  // namespace
+
+REX_EXTERN(__imp__sub_824722E8);
+REX_HOOK_RAW(sub_824722E8) {
+  const uint32_t from = uint32_t(ctx.lr);
+  __imp__sub_824722E8(ctx, base);
+  if (ctx.r3.u32 && (from < kCrowdLoadStart || from >= kCrowdLoadEnd) && CrowdLeftOut(base)) {
+    ctx.r3.u64 = 0;
+  }
+}
+
+REX_EXTERN(__imp__sub_82F94408);
+REX_HOOK_RAW(sub_82F94408) {
+  if (!CrowdLeftOut(base)) {
+    __imp__sub_82F94408(ctx, base);
+  }
+}
 
 namespace {
 
@@ -144,7 +202,8 @@ void Fh2MundoAplicar(rex::Runtime* runtime) {
   const double objects = REXCVAR_GET(fh2_mundo_objetos);
   const double reflections = REXCVAR_GET(fh2_mundo_reflexos);
   const double shadows = REXCVAR_GET(fh2_mundo_sombras);
-  // Off is the native renderer's (it skips the crowd's draws); the file gets the lowest factor.
+  g_fh2_multidao_apagada = REXCVAR_GET(fh2_mundo_multidao) <= 0 && REXCVAR_GET(fh2_mundo_multidao_alternar_s) <= 0;
+  // Off is the hooks' above; the file gets the lowest factor.
   const double crowd = std::max(0.25, REXCVAR_GET(fh2_mundo_multidao));
   if (!runtime || (objects == 1 && reflections == 1 && shadows == 1 && crowd == 1)) {
     return;
