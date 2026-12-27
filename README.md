@@ -167,9 +167,9 @@ Known issues:
 1. Download the APK from [Releases](../../releases) and install it, or install your own build with
    `adb install -r android/app/build/outputs/apk/release/app-release.apk`. Builds signed with different keys
    (Releases and your own) cannot update each other: uninstall one before installing the other.
-2. Give the launcher the game: either choose your disc image (.iso) in **Game, Saves and MODS**, which is read in place,
-   or copy the extracted game files to `Internal storage/jogos/ForzaHorizon2`, for example with
-   `adb push assets/game_root /sdcard/jogos/ForzaHorizon2`.
+2. Give the launcher the game: in **Game, Saves and MODS**, choose your disc image (.iso) or the folder with the
+   extracted game. Both are read where they are, without copying. The launcher finds the folder by itself at
+   `Internal storage/jogos/ForzaHorizon2`, for example after `adb push assets/game_root /sdcard/jogos/ForzaHorizon2`.
 3. Grant the file access the launcher asks for and tap **Play**.
 
 Starting points for the settings: render resolution 50 % or lower, anti-aliasing off, FIFO present mode.

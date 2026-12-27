@@ -707,7 +707,7 @@ public final class GameActivity extends SDLActivity
     protected String[] getArguments() {
         List<String> args = new ArrayList<>();
         args.add("--game_data_root=" + gameRoot);
-        // From an ISO, the native renderer also looks for fh2_shaders.nfsp in the game folder.
+        // Where the native renderer also looks for fh2_shaders.nfsp if it is not with the game (ISO or chosen folder).
         args.add("--fh2_nativo_biblioteca_dir=" + MainActivity.gameRoot().getAbsolutePath());
         args.add("--user_data_root=" + userRoot);
         args.add("--cache_root=" + cacheRoot);

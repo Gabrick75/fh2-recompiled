@@ -134,6 +134,7 @@ final class GameOptions {
     static final String APP_LANGUAGE = "app_language";    // "" (the system's), "pt", "en" or "es" (AppLanguage)
     // Game files
     static final String GAME_ISO = "game_iso";            // path of the disc image read in place; "" = the folder
+    static final String GAME_FOLDER = "game_folder";      // path of the extracted game (GameFolder); "" = the app's folder
     static final String HACK = "hack";  // fh2_hack: endless credits, off by default
     static final String LIGHTING_MOD = "lighting_mod";  // LightingMod's files (fh2_iluminacao_pasta), off by default
     static final String CAR_PACK = "car_pack";  // a car mod's files over the game's (fh2_carros_pasta), off by default
@@ -191,6 +192,7 @@ final class GameOptions {
             case VIBRATION_MODE: return "both";
             case GAME_LANGUAGE: return systemGameLanguage();
             case GAME_ISO: return "";
+            case GAME_FOLDER: return "";
             case CAR_PACK_FOLDER: return "";
             case CAR_MOD_DOWNLOAD: return "";
             case GAMERTAG: return "Player";
