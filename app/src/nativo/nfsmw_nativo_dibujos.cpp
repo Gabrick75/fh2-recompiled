@@ -275,7 +275,9 @@ REXCVAR_DEFINE_INT32(fh2_nativo_atajos_alternar_s, 0, "FH2",
 // The game clears its targets with a rectangle (ClearF): ~20 a frame, each one opening a pass of its own that loads the
 // old image from memory only to overwrite it. The ones that cover the whole target become a held clear
 // (fh2_nativo_borrados_diferidos): the next pass starts from loadOp = CLEAR and loads nothing.
-REXCVAR_DEFINE_BOOL(fh2_nativo_limpiezas, true, "FH2",
+// Off: +5 % on the PC, but on the S23 (Turnip, MSAA 4x) -15 % with the clear in the pass and no change with it outside
+// (fh2_nativo_limpiezas_en_pase).
+REXCVAR_DEFINE_BOOL(fh2_nativo_limpiezas, false, "FH2",
                     "Native renderer: the rectangles the game clears a whole target with are done as real clears "
                     "(false = drawn)");
 REXCVAR_DEFINE_INT32(fh2_nativo_limpiezas_alternar_s, 0, "FH2",

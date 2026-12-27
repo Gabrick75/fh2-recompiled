@@ -813,6 +813,10 @@ REXCVAR_DEFINE_STRING(fh2_nativo_foto_copia, "1C4E1000", "FH2",
 // 1280x1280 image to memory, and the next pass then loads it back. Anything else that touches a render target with a
 // clear pending (a resolve, a copy or blit from or to it, a swap, the scaled copy, the depth packing, presenting it)
 // records it first as before.
+REXCVAR_DEFINE_BOOL(fh2_nativo_limpiezas_en_pase, false, "FH2",
+                    "Native renderer: fh2_nativo_limpiezas' clears wait for the loadOp = CLEAR of the next pass (false = "
+                    "recorded at once, outside the pass: with the clear in it, the scene's first MSAA pass went from 2.1 "
+                    "to 8.8 ms on the S23)");
 REXCVAR_DEFINE_BOOL(fh2_nativo_borrados_diferidos, true, "FH2",
                     "Native renderer: render target clears done by the next pass on it (loadOp = CLEAR)")
     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
@@ -4309,6 +4313,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     OlvidarBorrado(imagen);  // the next resolve's clear is not a repeat of the last one
     QuitarBanda(imagen);
     Fh2DiferirBorrado(imagen, valor);
+    if (!REXCVAR_GET(fh2_nativo_limpiezas_en_pase)) {
+      Fh2AplicarBorrado(imagen);
+    }
     return true;
   }
 #endif
