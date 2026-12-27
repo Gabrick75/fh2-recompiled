@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="a_counter_in_the_corner_frames">Contador no canto: quadros por segundo e milissegundos por quadro.</string>
-    <string name="a_disc_image_the_xbox_360">Uma ISO do disco do Xbox 360 é lida direto, sem ocupar espaço a mais. Ou uma pasta com o jogo extraído, copiada para Armazenamento interno/%1$s (7,3 GB). Com a ISO, o fh2_shaders.nfsp do renderizador nativo fica ao lado dela ou em %1$s.</string>
+    <string name="a_disc_image_the_xbox_360">O jogo é lido de onde está, de uma ISO do disco do Xbox 360 ou de uma pasta com o jogo extraído: nada é copiado. O fh2_shaders.nfsp do renderizador nativo fica ao lado da ISO, na pasta do jogo ou em %1$s.</string>
     <string name="a_frame_that_misses_the_vsync">Um quadro que chega um pouco atrasado para a tela é mostrado na hora, em vez de esperar o próximo. Não muda o FPS; desligue se notar trepidação.</string>
     <string name="about">Sobre</string>
     <string name="above_normal_the_sound_may_distort">Acima de Normal o som pode distorcer nos picos.</string>
@@ -23,7 +23,7 @@
     <string name="change_the_game_folder">Trocar pasta do jogo</string>
     <string name="change_the_iso">Trocar a ISO</string>
     <string name="choose_the_game_folder">Escolher pasta do jogo</string>
-    <string name="choose_the_game_s_extracted_folder">Escolha a pasta extraída do jogo (com default.xex, as duas DLLs .xex e media). Ela será copiada para Armazenamento interno/%1$s (7,3 GB).</string>
+    <string name="choose_the_game_s_extracted_folder">Escolha a pasta extraída do jogo (com default.xex, as duas DLLs .xex e media). Ela é lida de onde está, sem copiar.</string>
     <string name="choose_what_vibrates_when_the_game">Escolha o que vibra quando o jogo pede rumble.</string>
     <string name="close">Fechar</string>
     <string name="compatible">Compatível</string>
@@ -160,7 +160,6 @@
     <string name="index_cache_across_frames">Cache de índices entre quadros</string>
     <string name="install_the_game">Instalar o jogo</string>
     <string name="instead_of_the_ring_gives_the">Reserva o núcleo mais rápido para a parte mais ocupada do jogo, em vez da parte dos gráficos. Pode ajudar em paisagens pesadas. Só vale com a opção acima ligada.</string>
-    <string name="internal_storage">Armazenamento interno/</string>
     <string name="iso_chosen">ISO escolhida.</string>
     <string name="keep_playing_to_find_out">Continue jogando para descobrir.</string>
     <string name="keeps_the_game_on_the_processor" formatted="false">Deixa o jogo só nos núcleos mais rápidos do processador e reserva o mais rápido de todos para a parte que comanda os gráficos (+16 %).</string>
@@ -432,4 +431,9 @@
     <string name="use_emulated">Usar o emulado</string>
     <string name="how_to_make_it">Como criar</string>
     <string name="shader_tutorial_file">TUTORIAL_SHADERS_PT-BR.md</string>
+    <string name="folder_chosen">Pasta escolhida.</string>
+    <string name="reading_straight_from_the_folder">"Lendo direto da pasta: "</string>
+    <string name="copy_the_game_title">Copiar o jogo?</string>
+    <string name="copy_the_game_message">O Android não deixa o app ler esta pasta direto, então o jogo teria que ser copiado para Armazenamento interno/%1$s: 7,3 GB, o que pode demorar bastante.\n\nPara não copiar: mova a pasta para o armazenamento interno ou para o cartão de memória e escolha-a por lá (no seletor, menu ☰ → nome do aparelho).</string>
+    <string name="copy_the_game">Copiar</string>
 </resources>

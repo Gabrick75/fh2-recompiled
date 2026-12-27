@@ -847,12 +847,12 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         biblioteca = std::filesystem::path(juego) / kNombreBiblioteca;
       }
 #if defined(FH2_RECOMP)
-      // The game read from a disc image (.iso): the library next to it, or in fh2_nativo_biblioteca_dir (the
-      // launcher passes the old game folder, where the library already is on the phones).
-      else if (!juego.empty() && std::filesystem::is_regular_file(juego, ec)) {
+      // The game read from a disc image (.iso): the library next to it. From the image or a folder without it, in
+      // fh2_nativo_biblioteca_dir (the launcher passes the app's game folder, where the phones already have it).
+      else if (!juego.empty()) {
         const std::filesystem::path junto = std::filesystem::path(juego).parent_path() / kNombreBiblioteca;
         const std::string pasta = REXCVAR_GET(fh2_nativo_biblioteca_dir);
-        if (std::filesystem::is_regular_file(junto, ec)) {
+        if (std::filesystem::is_regular_file(juego, ec) && std::filesystem::is_regular_file(junto, ec)) {
           biblioteca = junto;
         } else if (!pasta.empty() &&
                    std::filesystem::is_regular_file(std::filesystem::path(pasta) / kNombreBiblioteca, ec)) {

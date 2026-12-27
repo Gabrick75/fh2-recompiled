@@ -914,7 +914,7 @@ public final class MainActivity extends AppCompatActivity {
             shadersFound = library;
             rendererOptions.addView(ui.header(tr(R.string.requirement)));
             rendererOptions.addView(ui.group(ui.statusRow(tr(R.string.shader_library),
-                    tr(R.string.fh2_shaders_nfsp_next_to_the, GAME_FOLDER_NAME),
+                    tr(R.string.fh2_shaders_nfsp_next_to_the, shaderLibrary(this).getParent()),
                     library == ShaderLibrary.FOUND ? Menu.GREEN : library == ShaderLibrary.OUTDATED ? Menu.AMBER : Menu.RED,
                     tr(library == ShaderLibrary.FOUND ? R.string.found
                             : library == ShaderLibrary.OUTDATED ? R.string.library_outdated
@@ -1016,14 +1016,11 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     // The native renderer's translated shaders (nfsmw_nativo_sistema.cpp also looks next to the executable).
-    // With the game read from an ISO: next to the ISO, else in the game folder (fh2_nativo_biblioteca_dir).
+    // Next to the ISO or in the chosen game folder, else in the app's game folder (fh2_nativo_biblioteca_dir).
     static File shaderLibrary(android.content.Context context) {
         File iso = GameIso.chosen(context);
-        if (iso != null) {
-            File junto = new File(iso.getParentFile(), "fh2_shaders.nfsp");
-            if (junto.isFile()) return junto;
-        }
-        return new File(gameRoot(), "fh2_shaders.nfsp");
+        File beside = new File(iso != null ? iso.getParentFile() : GameFolder.current(context), "fh2_shaders.nfsp");
+        return beside.isFile() ? beside : new File(gameRoot(), "fh2_shaders.nfsp");
     }
 
     // The game's FPS limit, through the emulated vblank rate (GameOptions.vblankRate). Both renderers.
@@ -2386,7 +2383,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         Diagnostics.recordLaunch(this);
         worker.execute(() -> {
             // The edition check reads default.xex from the folder; an ISO is mounted as it is (not checked).
-            GameEdition edition = GameIso.chosen(this) != null ? null : GameEdition.of(this, gameRoot());
+            GameEdition edition = GameIso.chosen(this) != null ? null : GameEdition.of(this, GameFolder.current(this));
             boolean nativeRenderer = GameOptions.nativeRenderer(this);
             boolean emulatedUnsupported = emulatedRendererUnsupported(this);
             boolean emulatedBlocked = !nativeRenderer && emulatedUnsupported;
@@ -2441,12 +2438,6 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         return new File(Environment.getExternalStorageDirectory(), GAME_FOLDER_NAME);
     }
 
-    private static boolean isValidGameFolder(File folder) {
-        return new File(folder, "default.xex").isFile() && new File(folder, "media").isDirectory() &&
-                new File(folder, "XMediaFacade_default.xex").isFile() &&
-                new File(folder, "SpeechFacade_default.xex").isFile();
-    }
-
     private void showChecks(File folder) {
         checksList.removeAllViews();
         addCheck("default.xex", new File(folder, "default.xex").isFile());
@@ -2483,6 +2474,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         }
         File root = gameRoot();
         if (!root.isDirectory()) root.mkdirs();
+        deleteHalfCopy();
         showGameFolder(null);
     }
 
@@ -2513,7 +2505,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
     }
 
     private void showGameFolder(String notice) {
-        File root = gameRoot();
+        File root = GameFolder.current(this);
         Menu.setRowEnabled(selectFolder, true);
         launchGame.setEnabled(true);
         // The native renderer's requirement row follows the shader library copied in (or removed) meanwhile.
@@ -2535,13 +2527,13 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
             return;
         }
         showChecks(root);
-        if (isValidGameFolder(root)) {
-            setImportStatus((notice == null ? "" : notice + "\n") + tr(R.string.internal_storage) +
-                    GAME_FOLDER_NAME);
+        if (GameFolder.isGame(root)) {
+            setImportStatus((notice == null ? "" : notice + "\n") + tr(R.string.reading_straight_from_the_folder) +
+                    root.getAbsolutePath());
             setGameReady(true);
             Menu.titleOf(selectFolder).setText(tr(R.string.change_the_game_folder));
         } else {
-            setImportStatus(tr(R.string.choose_the_game_s_extracted_folder, GAME_FOLDER_NAME));
+            setImportStatus((notice == null ? "" : notice + "\n") + tr(R.string.choose_the_game_s_extracted_folder));
             setGameReady(false);
             Menu.titleOf(selectFolder).setText(tr(R.string.choose_the_game_folder));
         }
@@ -2615,7 +2607,32 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
             return;
         }
         getPreferences(MODE_PRIVATE).edit().putString(TREE_URI, tree.toString()).apply();
-        importGameFolder(tree);
+        useGameFolder(tree);
+    }
+
+    // The game is read from the picked folder. Only one this app cannot open by path has to be copied, and the player
+    // decides that. Found on the worker: it may ask the picker's provider.
+    private void useGameFolder(Uri tree) {
+        worker.execute(() -> {
+            File picked = GameFolder.pathOf(this, tree);
+            File game = picked != null ? GameFolder.find(picked) : null;
+            mainHandler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (game != null) {
+                    GameFolder.use(this, game);
+                    showGameFolder(tr(R.string.folder_chosen));
+                } else if (picked != null) {
+                    message(picked.getPath() + "\n\n" + tr(R.string.the_folder_must_have_default_xex));
+                } else {
+                    new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle(tr(R.string.copy_the_game_title))
+                            .setMessage(tr(R.string.copy_the_game_message, GAME_FOLDER_NAME))
+                            .setPositiveButton(tr(R.string.copy_the_game), (dialog, which) -> importGameFolder(tree))
+                            .setNegativeButton(tr(R.string.back), null)
+                            .show();
+                }
+            });
+        });
     }
 
     @Override
@@ -2624,9 +2641,23 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         if (requestCode == REQUEST_LEGACY_STORAGE) storageAccessAnswered();
     }
 
+    private static volatile boolean importing;  // in this process, by this launcher or a previous one
+
+    /** What an import cut short (the app closed meanwhile) left behind: up to the whole game's size. */
+    private void deleteHalfCopy() {
+        File root = gameRoot();
+        File staging = new File(root.getParentFile(), "." + root.getName() + ".importing");
+        if (importing || !staging.exists()) return;
+        worker.execute(() -> {
+            if (importing) return;
+            try { deleteRecursively(staging); } catch (IOException ignored) { }
+        });
+    }
+
     // Copies the picked folder into a staging folder and only swaps it in once it is complete and valid, so an
     // interrupted import never leaves a half game in place.
     private void importGameFolder(Uri tree) {
+        importing = true;
         Menu.setRowEnabled(selectFolder, false);
         setGameReady(false);
         launchGame.setEnabled(false);
@@ -2645,12 +2676,13 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 DocumentFile source = DocumentFile.fromTreeUri(this, tree);
                 if (source == null || !source.isDirectory()) throw new IOException(tr(R.string.could_not_open_the_folder));
                 copyDirectory(source, staging, staging.getCanonicalFile(), new long[] {0});
-                if (!isValidGameFolder(staging)) {
+                if (!GameFolder.isGame(staging)) {
                     throw new IOException(tr(R.string.the_folder_must_have_default_xex));
                 }
                 if (root.exists()) Files.move(root.toPath(), previous.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 Files.move(staging.toPath(), root.toPath(), StandardCopyOption.REPLACE_EXISTING);
                 deleteRecursively(previous);
+                GameFolder.use(this, root);
                 mainHandler.post(() -> showGameFolder(tr(R.string.game_copied)));
             } catch (Exception error) {
                 try { deleteRecursively(staging); } catch (IOException ignored) { }
@@ -2661,6 +2693,7 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                     setGameReady(false);
                 });
             } finally {
+                importing = false;
                 mainHandler.post(() -> getWindow().clearFlags(
                         android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON));
             }

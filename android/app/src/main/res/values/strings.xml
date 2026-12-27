@@ -3,7 +3,7 @@
      values-pt and values-es hold the same names in Portuguese and Spanish. -->
 <resources>
     <string name="a_counter_in_the_corner_frames">A counter in the corner: frames per second and milliseconds per frame.</string>
-    <string name="a_disc_image_the_xbox_360">An Xbox 360 disc ISO is read in place, taking no extra space. Or a folder with the extracted game, copied to Internal storage/%1$s (7.3 GB). With the ISO, the native renderer\'s fh2_shaders.nfsp goes next to it or in %1$s.</string>
+    <string name="a_disc_image_the_xbox_360">The game is read where it is, from an Xbox 360 disc ISO or from a folder with the extracted game: nothing is copied. The native renderer\'s fh2_shaders.nfsp goes next to the ISO, in the game\'s folder or in %1$s.</string>
     <string name="a_frame_that_misses_the_vsync">A frame a little late for the screen is shown at once instead of waiting for the next one. It does not change the FPS; turn it off if you notice judder.</string>
     <string name="about">About</string>
     <string name="above_normal_the_sound_may_distort">Above Normal the sound may distort at its peaks.</string>
@@ -25,7 +25,7 @@
     <string name="change_the_game_folder">Change the game folder</string>
     <string name="change_the_iso">Change the ISO</string>
     <string name="choose_the_game_folder">Choose the game folder</string>
-    <string name="choose_the_game_s_extracted_folder">Choose the game\'s extracted folder (with default.xex, the two .xex DLLs and media). It will be copied to Internal storage/%1$s (7.3 GB).</string>
+    <string name="choose_the_game_s_extracted_folder">Choose the game\'s extracted folder (with default.xex, the two .xex DLLs and media). It is read where it is, without copying.</string>
     <string name="choose_what_vibrates_when_the_game">Choose what vibrates when the game requests rumble.</string>
     <string name="close">Close</string>
     <string name="compatible">Compatible</string>
@@ -162,7 +162,6 @@
     <string name="index_cache_across_frames">Index cache across frames</string>
     <string name="install_the_game">Install the game</string>
     <string name="instead_of_the_ring_gives_the">Gives the fastest core to the game\'s busiest part instead of the graphics one. It may help in heavy scenery. Only with the option above on.</string>
-    <string name="internal_storage">Internal storage/</string>
     <string name="iso_chosen">ISO chosen.</string>
     <string name="keep_playing_to_find_out">Keep playing to find out.</string>
     <string name="keeps_the_game_on_the_processor" formatted="false">Keeps the game on the processor\'s fastest cores only, and the very fastest for the part that drives the graphics (+16 %).</string>
@@ -434,4 +433,9 @@
     <string name="use_emulated">Use emulated</string>
     <string name="how_to_make_it">How to make it</string>
     <string name="shader_tutorial_file">TUTORIAL_SHADERS_EN.md</string>
+    <string name="folder_chosen">Folder chosen.</string>
+    <string name="reading_straight_from_the_folder">"Reading straight from the folder: "</string>
+    <string name="copy_the_game_title">Copy the game?</string>
+    <string name="copy_the_game_message">Android does not let the app read this folder directly, so the game would have to be copied to Internal storage/%1$s: 7.3 GB, which can take a long time.\n\nWithout copying: move the folder to the internal storage or the memory card, and choose it there (in the picker, menu ☰ → the device\'s name).</string>
+    <string name="copy_the_game">Copy</string>
 </resources>

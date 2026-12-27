@@ -151,7 +151,7 @@ final class Diagnostics {
                 out.append("  jogo: ISO ").append(iso.getPath()).append(" (")
                         .append(String.format(Locale.US, "%.2f", iso.length() / 1073741824.0)).append(" GB)\n");
             } else {
-                File folder = MainActivity.gameRoot();
+                File folder = GameFolder.current(context);
                 out.append("  jogo: pasta ").append(folder.getPath())
                         .append(new File(folder, "default.xex").isFile() ? " (default.xex presente)" : " (SEM default.xex)")
                         .append('\n');

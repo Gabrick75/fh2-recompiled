@@ -42,7 +42,7 @@ final class GameIso {
     /** What the game mounts: the chosen image, or the extracted folder. */
     static File gameDataRoot(Context context) {
         File iso = chosen(context);
-        return iso != null ? iso : MainActivity.gameRoot();
+        return iso != null ? iso : GameFolder.current(context);
     }
 
     /** Null if the file is an Xbox 360 disc image, otherwise why not (for the player). */
