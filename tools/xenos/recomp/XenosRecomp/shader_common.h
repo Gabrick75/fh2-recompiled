@@ -158,7 +158,7 @@ struct Fh2Punto
     float tam : PSIZE;
 };
 #define FH2_TAM_PUNTO (NFSMW_UBO ? asfloat(NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_TAM_PUNTO)) : asfloat(vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_TAM_PUNTO)))
-#define FH2_BOOLEANO(ID) (((NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4)) >> ((ID) & 31)) & 1)
+#define FH2_BOOLEANO_VIVO(ID) (((NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BOOLEANOS + ((ID) >> 5) * 4)) >> ((ID) & 31)) & 1)
 #define FH2_BUCLE(ID) (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_BUCLES + (ID) * 4) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + FH2_COMPARTIDA_BUCLES + (ID) * 4))
 
 #define g_Booleans                 (NFSMW_UBO ? NFSMW_COMPARTIDA_UINT(256) : vk::RawBufferLoad<uint>(g_PushConstants.SharedConstants + 256))
@@ -235,6 +235,17 @@ FH2_FIJO(107, g_Fh2R_8) FH2_FIJO(108, g_Fh2R_9) FH2_FIJO(109, g_Fh2R_10) FH2_FIJ
 FH2_FIJO(111, g_Fh2R_12) FH2_FIJO(112, g_Fh2R_13) FH2_FIJO(113, g_Fh2R_14) FH2_FIJO(114, g_Fh2R_15)
 FH2_FIJO(115, g_Fh2R_16) FH2_FIJO(116, g_Fh2R_17) FH2_FIJO(117, g_Fh2R_18) FH2_FIJO(118, g_Fh2R_19)
 FH2_FIJO(119, g_Fh2R_20) FH2_FIJO(120, g_Fh2R_21)
+/*
+ * FH2: the game's shader booleans, as a specialization constant (fh2_nativo_booleanos_fijos). The paint, the road and
+ * most of the world branch on them in every pixel, and the driver has to keep every path. Bit 31 = fixed; bits 0-15 =
+ * booleans 128-143 (the pixel shaders'), bit 16 = 228 (psDeferredHeadlightEnable). The renderer only fills in the ones
+ * the shader reads. The others (0 and 100, in 11 vertex shaders) always come from the shared constants. The ID is a
+ * literal, so the unused half goes away when compiling. See fh2_booleanos in nfsmw_nativo_shaders.h.
+ */
+[[vk::constant_id(121)]] const uint g_Fh2Booleanos = 0;
+#define FH2_BOOLEANO_FIJABLE(ID) (((ID) >= 128 && (ID) < 144) || (ID) == 228)
+#define FH2_BOOLEANO_BIT(ID) ((ID) == 228 ? 16 : ((ID) & 15))
+#define FH2_BOOLEANO(ID) ((FH2_BOOLEANO_FIJABLE(ID) && (g_Fh2Booleanos >> 31) != 0) ? ((g_Fh2Booleanos >> FH2_BOOLEANO_BIT(ID)) & 1) : FH2_BOOLEANO_VIVO(ID))
 #define FH2_ELEMENTO0(N) (g_Fh2Fijos != 0 ? g_Fh2E0_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + (N) * 8))
 #define FH2_ELEMENTO1(N) (g_Fh2Fijos != 0 ? g_Fh2E1_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_ELEMENTOS + (N) * 8 + 4))
 #define FH2_ELEMENTO2(N) (g_Fh2Fijos != 0 ? g_Fh2E2_##N : NFSMW_COMPARTIDA_UINT(FH2_COMPARTIDA_SWIZZLES + (N) * 4))

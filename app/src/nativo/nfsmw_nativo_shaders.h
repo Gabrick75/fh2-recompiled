@@ -72,6 +72,9 @@ struct EntradaShader {
   // inputs that are only read directly), and whether it reads the direct vertex fetch buffer (set 4, binding 3).
   uint32_t fh2_entradas = 0;
   bool fh2_buscas = false;
+  // Pixel shader: the game's booleans its control flow reads, in the layout of the specialization constant
+  // g_Fh2Booleanos (shader_common.h): bits 0-15 = 128-143, bit 16 = 228. For fh2_nativo_booleanos_fijos.
+  uint32_t fh2_booleanos = 0;
   // The procedural vegetation's vertex shaders (PROC_VEGETATION_*, PROC_WORLD_VEGETATION_*): the register of their
   // FadeValues (x and y: the distances in metres between which each plant fades out), for fh2_mundo_grama; -1 in the
   // other shaders.

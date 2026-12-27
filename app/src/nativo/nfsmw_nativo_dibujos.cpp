@@ -259,6 +259,13 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_elementos_fijos, true, "FH2",
                     "Native renderer: vertex fetch formats fixed in the pipelines instead of decoded per vertex");
 REXCVAR_DEFINE_INT32(fh2_nativo_elementos_fijos_alternar_s, 0, "FH2",
                      "Measurement: switch fh2_nativo_elementos_fijos every N seconds (0 = off)");
+// The booleans the pixel shaders branch on (the paint's headlight, background map, static cube map...) as a
+// specialization constant (shader_common.h, g_Fh2Booleanos): the driver only keeps the paths the draw takes. Same
+// need of the new library. One pipeline per combination the game uses.
+REXCVAR_DEFINE_BOOL(fh2_nativo_booleanos_fijos, true, "FH2",
+                    "Native renderer: the game's shader switches fixed in the pipelines instead of tested per pixel");
+REXCVAR_DEFINE_INT32(fh2_nativo_booleanos_fijos_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_booleanos_fijos every N seconds (0 = off)");
 REXCVAR_DEFINE_INT32(fh2_nativo_omitir_categorias, 0, "FH2",
                      "Native renderer (FPS test): bit mask of pass categories whose draws are skipped: 1 others, "
                      "4 scene (1280 with depth), 8 reflection (640), 16 cube and blur (320), 32 smaller, 256 1280 "
@@ -4820,6 +4827,12 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // count; the old prewarm list is cleanly rejected by its record-size check and rewarmed.
     clave.muestras = muestras_pase_;
     clave.muestras_reserva = a2c_real ? 1u : 0u;  // bit 0: alphaToCoverageEnable
+    // Bits 1-17: the shader's booleans (g_Fh2Booleanos' bits 0-16); bit 31: they are fixed.
+    if (ps && ps->fh2_booleanos && Fh2BooleanosFijos()) {
+      const uint32_t* b = compartidas + kPalabraFh2Booleanos;
+      const uint32_t valor = (b[128 / 32] & 0xFFFF) | (((b[228 / 32] >> (228 % 32)) & 1) << 16);
+      clave.muestras_reserva |= 0x80000000u | ((valor & ps->fh2_booleanos) << 1);
+    }
 #endif
     std::copy(std::begin(pase_formatos_), std::end(pase_formatos_), std::begin(clave.formatos));
     static constexpr uint32_t kMezcla[4] = {
@@ -10636,6 +10649,29 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     }
     return fh2_fijos_;
   }
+
+  // fh2_nativo_booleanos_fijos, or its state in this window of the measurement.
+  bool Fh2BooleanosFijos() {
+    if (fh2_bool_fotograma_ != fotograma_) {
+      fh2_bool_fotograma_ = fotograma_;
+      const int32_t alternar = REXCVAR_GET(fh2_nativo_booleanos_fijos_alternar_s);
+      bool fijos = REXCVAR_GET(fh2_nativo_booleanos_fijos);
+      if (alternar > 0) {
+        const auto ahora = std::chrono::steady_clock::now();
+        const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(ahora - fh2_fijos_inicio_).count();
+        fijos = (segundos / alternar) % 2 == 1;
+        if (fijos != fh2_bool_) {
+          const double s = std::chrono::duration<double>(ahora - fh2_bool_cambio_).count();
+          REXLOG_INFO("[fh2 nativo] booleanos fijos A/B: {} {:.2f} fps", fh2_bool_ ? "FIJOS" : "GENERICOS",
+                      double(fotograma_ - fh2_bool_desde_) / std::max(s, 1e-3));
+          fh2_bool_cambio_ = ahora;
+          fh2_bool_desde_ = fotograma_;
+        }
+      }
+      fh2_bool_ = fijos;
+    }
+    return fh2_bool_;
+  }
 #endif
 
   // The draw's vertex input, recomputed only when the patched VS changes.
@@ -15089,6 +15125,17 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     AnotarPipelineCreado(clave, entrada, p, pipeline, ns_creacion);  // List and measurement
     pipelines_.emplace(huella, std::make_pair(clave, pipeline));
     ++pipelines_por_modo_[clave.relleno2 & 3];  // Dynamic state report
+#if defined(FH2_RECOMP)
+    if (clave.muestras_reserva & 0x80000000u) {
+      ClavePipeline base = clave;
+      base.muestras_reserva &= 1u;
+      fh2_bool_bases_.insert(XXH3_64bits(&base, sizeof(base)));
+      ++fh2_bool_creados_;
+      REXLOG_INFO("[fh2 nativo] booleanos fijos: PS n{} lee {:05X} valor {:05X}, {:.1f} ms; {} pipelines, {} sin fijar",
+                  p.ps->numero, p.ps->fh2_booleanos, (clave.muestras_reserva >> 1) & 0x1FFFF,
+                  double(ns_creacion) / 1e6, fh2_bool_creados_, fh2_bool_bases_.size());
+    }
+#endif
     if (pipelines_directa_ && pipeline != VK_NULL_HANDLE) {  // the same pair as the map
       casilla.clave = clave;
       casilla.pipeline = pipeline;
@@ -15117,8 +15164,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     // Constants 2 on, with fh2_nativo_elementos_fijos: a flag, three words per declared vertex element and the remaps.
     // A constant the module does not have (an older library) is ignored.
     constexpr uint32_t kFijos = 3 + 32 * 3 + 22;
-    std::array<uint32_t, kFijos> valores{clave.especializacion, clave.relleno};
-    std::array<VkSpecializationMapEntry, kFijos> mapas;
+    std::array<uint32_t, kFijos + 1> valores{clave.especializacion, clave.relleno};
+    std::array<VkSpecializationMapEntry, kFijos + 1> mapas;
     for (uint32_t i = 0; i < kFijos; ++i) {
       mapas[i] = {i, i * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
     }
@@ -15130,6 +15177,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       }
       std::copy(entrada.remapeos.begin(), entrada.remapeos.end(), valores.begin() + 3 + 32 * 3);
       n_valores = kFijos;
+    }
+    if (clave.muestras_reserva & 0x80000000u) {  // constant 121: the pixel shader's booleans
+      mapas[n_valores] = {121, n_valores * uint32_t(sizeof(uint32_t)), sizeof(uint32_t)};
+      valores[n_valores++] = 0x80000000u | ((clave.muestras_reserva >> 1) & 0x1FFFF);
     }
     const VkSpecializationInfo especializacion{n_valores, mapas.data(), n_valores * sizeof(uint32_t), valores.data()};
 #else
@@ -16385,6 +16436,12 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   EntradaVertices entrada_;
 #if defined(FH2_RECOMP)
   bool fh2_fijos_ = true;  // Fh2ElementosFijos
+  bool fh2_bool_ = true;  // Fh2BooleanosFijos
+  uint64_t fh2_bool_fotograma_ = UINT64_MAX, fh2_bool_desde_ = 0;
+  std::chrono::steady_clock::time_point fh2_bool_cambio_ = std::chrono::steady_clock::now();
+  // Pipelines created with fixed booleans, and how many there would be without them (keys with those bits cleared).
+  std::unordered_set<uint64_t> fh2_bool_bases_;
+  uint32_t fh2_bool_creados_ = 0;
   uint64_t fh2_fijos_fotograma_ = UINT64_MAX, fh2_fijos_desde_ = 0;
   const std::chrono::steady_clock::time_point fh2_fijos_inicio_ = std::chrono::steady_clock::now();
   std::chrono::steady_clock::time_point fh2_fijos_cambio_ = std::chrono::steady_clock::now();
