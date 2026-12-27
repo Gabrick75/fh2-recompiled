@@ -2748,6 +2748,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                 spirv_13_ ? "convertido a 1.3 (Vulkan 1.1)" : "1.5 tal cual");
     copiar_imagen_ = reinterpret_cast<FnCopiarImagen>(
         dispositivo_->vulkan_instance()->functions().vkGetDeviceProcAddr(device_, "vkCmdCopyImage"));
+    resolver_imagen_ = reinterpret_cast<PFN_vkCmdResolveImage>(
+        dispositivo_->vulkan_instance()->functions().vkGetDeviceProcAddr(device_, "vkCmdResolveImage"));
     CargarCachePipelines();
     CargarEstadoDinamico();  // dynamic state phases 1 and 2
     if (!CrearSubida() || !CrearDescriptores()) {
@@ -7193,8 +7195,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
            img.formato == VK_FORMAT_X8_D24_UNORM_PACK32;
   }
 
-  // A pass with nothing in it, only to resolve the multisample image into the target's: the same render pass and the
-  // same resolve the MSAA passes use.
+  // Resolves the multisample image into the target's outside the pass that drew it. Color goes with vkCmdResolveImage:
+  // with an empty pass, Qualcomm's driver (0x802A4001, S23) sometimes left the image as it was and the frame came out
+  // black but for the HUD. Depth has no such command: a pass with nothing in it, with the resolve the MSAA passes use.
   void ResolverMs(ImagenNativa& img) {
     if (!img.ms_sin_resolver) {
       return;
@@ -7203,6 +7206,25 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     TerminarPase();  // a pass cannot be opened inside another
     const VkCommandBuffer cmd = contexto_->ComandosTrabajo();
     const bool profundidad = EsProfundidadMs(img);
+    ++(profundidad ? ms_resueltas_aparte_prof_ : ms_resueltas_aparte_color_);
+    if (cmd && !profundidad && resolver_imagen_ && img.ms_imagen != VK_NULL_HANDLE) {
+      VkMemoryBarrier antes{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+      antes.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+      antes.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
+      dfn_.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &antes, 0,
+                                nullptr, 0, nullptr);
+      VkImageResolve region{};
+      region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.extent = {img.ancho, img.alto, 1};
+      resolver_imagen_(cmd, img.ms_imagen, VK_IMAGE_LAYOUT_GENERAL, img.imagen, VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+      VkMemoryBarrier despues{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+      despues.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+      despues.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+      dfn_.vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &despues,
+                                0, nullptr, 0, nullptr);
+      return;
+    }
     const uint32_t sitio = profundidad ? 4 : 0;
     uint32_t formatos[5] = {};
     formatos[sitio] = uint32_t(img.formato);
@@ -9486,8 +9508,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     if (msaa_pases_ || msaa_fallos_) {
       NFSMW_INFORME_ANILLO("[fh2 nativo] MSAA: {} pases multimuestra ({} de ellos cargan lo anterior), {} a 1x por "
                            "cargar lo anterior sin muestras guardadas, {} fallos (1x para la sesion); {} imagenes "
-                           "multimuestra borradas fuera del pase antes de su loadOp = CLEAR",
-                           msaa_pases_, msaa_continuados_, msaa_sin_borrado_, msaa_fallos_, msaa_borrados_enteros_);
+                           "multimuestra borradas fuera del pase antes de su loadOp = CLEAR; resueltas aparte: {} de color, "
+                           "{} de profundidad",
+                           msaa_pases_, msaa_continuados_, msaa_sin_borrado_, msaa_fallos_, msaa_borrados_enteros_,
+                           ms_resueltas_aparte_color_, ms_resueltas_aparte_prof_);
     }
 #endif
 
@@ -12878,7 +12902,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       const bool persistente = REXCVAR_GET(fh2_nativo_msaa_persistente);
       info.usage = (profundidad ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                 : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) |
-                   (persistente ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT);
+                   (persistente ? VK_IMAGE_USAGE_TRANSFER_DST_BIT | (profundidad ? 0 : VK_IMAGE_USAGE_TRANSFER_SRC_BIT)
+                                : VK_IMAGE_USAGE_TRANSIENT_ATTACHMENT_BIT);
       info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
       info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
       img->ms_valida = false;
@@ -15766,6 +15791,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   rex::memory::Memory* memoria_;
   ContextoDestinos* contexto_;
   FnDireccionBufer direccion_bufer_ = nullptr;
+  PFN_vkCmdResolveImage resolver_imagen_ = nullptr;  // fh2_nativo_msaa_color_perezoso, outside the pass
+  uint64_t ms_resueltas_aparte_color_ = 0, ms_resueltas_aparte_prof_ = 0;
   FnCopiarImagen copiar_imagen_ = nullptr;  // resolved faces of the dynamic cubemaps
 #if defined(FH2_RECOMP)
   PFN_vkCreateRenderPass2 crear_pase2_ = nullptr;  // fh2_nativo_msaa: depth resolve needs render pass 2
