@@ -4298,6 +4298,21 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     return imagen;
   }
 
+#if defined(FH2_RECOMP)
+  bool DiferirBorrado(ImagenNativa& imagen, const VkClearValue& valor) override {
+    if (fh2_diferir_borrados_ < 0) {
+      fh2_diferir_borrados_ = REXCVAR_GET(fh2_nativo_borrados_diferidos) ? 1 : 0;
+    }
+    if (fh2_diferir_borrados_ != 1) {
+      return false;
+    }
+    OlvidarBorrado(imagen);  // the next resolve's clear is not a repeat of the last one
+    QuitarBanda(imagen);
+    Fh2DiferirBorrado(imagen, valor);
+    return true;
+  }
+#endif
+
   const ImagenNativa* TexturaResuelta(uint32_t direccion) override {
     const auto it = resueltas_.find(direccion);
     // Watchdog of nfsmw_nativo_restaurar_por_intercambio. This is the only door through which draws reach a

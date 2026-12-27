@@ -272,6 +272,14 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_atajos, true, "FH2",
                     "Native renderer: skip the texture exponent when it is 0 and the per-pixel cube map size query");
 REXCVAR_DEFINE_INT32(fh2_nativo_atajos_alternar_s, 0, "FH2",
                      "Measurement: switch fh2_nativo_atajos every N seconds (0 = off)");
+// The game clears its targets with a rectangle (ClearF): ~20 a frame, each one opening a pass of its own that loads the
+// old image from memory only to overwrite it. The ones that cover the whole target become a held clear
+// (fh2_nativo_borrados_diferidos): the next pass starts from loadOp = CLEAR and loads nothing.
+REXCVAR_DEFINE_BOOL(fh2_nativo_limpiezas, true, "FH2",
+                    "Native renderer: the rectangles the game clears a whole target with are done as real clears "
+                    "(false = drawn)");
+REXCVAR_DEFINE_INT32(fh2_nativo_limpiezas_alternar_s, 0, "FH2",
+                     "Measurement: switch fh2_nativo_limpiezas every N seconds (0 = off)");
 REXCVAR_DEFINE_INT32(fh2_nativo_omitir_categorias, 0, "FH2",
                      "Native renderer (FPS test): bit mask of pass categories whose draws are skipped: 1 others, "
                      "4 scene (1280 with depth), 8 reflection (640), 16 cube and blur (320), 32 smaller, 256 1280 "
@@ -1497,6 +1505,9 @@ constexpr uint32_t kPalabraInvTamano = 90;
 // float4.
 constexpr uint32_t kSpecConstantesUbo = uint32_t(1) << 8;
 // Internal bit of the pipeline key that no shader reads: the bright pass (PS n137, container
+// The rectangle FH2's ClearF draws: position in pixels, and the color as it comes.
+constexpr uint64_t kHuellaLimpiezaVs = 0x9F631C7F8838BB36ull;
+constexpr uint64_t kHuellaLimpiezaPs = 0x4D4119EEE40974A4ull;
 // kHuellaBrightPass = p_000094) uses the nfsmw_resplandor_cielo variant: natural
 // (p_000094_resplandor_energia.hlsl) or soft (p_000094_resplandor_suave.hlsl).
 // The shaders take 1/texture size from the shared constants (SPEC_CONSTANT_INV_TAMANO_TEX in XenosRecomp)
@@ -4041,6 +4052,16 @@ class DibujosVulkanImpl final : public DibujosVulkan {
         return Rechazar(14, "buscas mayores que su zona transitoria");
       }
     }
+#if defined(FH2_RECOMP)
+    if ((control_profundidad & 0x1) && claves[4]) {
+      Fh2AnotarStencil(claves[4]);
+    }
+    if (tipo == 8 && cuenta == 3 && !con_sesgo && Fh2Limpiezas() &&
+        Fh2LimpiezaComoBorrado(r, p, ps, *entrada, origenes, claves, pitch, fh2_limpieza_4x, mascaras,
+                               control_profundidad)) {
+      return Fh2DiagSalida(p, __LINE__, true);
+    }
+#endif
     // fh2_nativo_vertices_sin_espera: a vertex shader that samples needs everything written before it visible to the
     // vertex stage, which the passes' dependencies no longer give. The barrier goes outside a pass: one opened
     // without it closes here and the draw reopens it below.
@@ -9504,6 +9525,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
           c.avisos(), c.discrepancias(), cache_comprobar_ ? " (comprobando)" : "");
     }
 #if defined(FH2_RECOMP)
+    if (fh2_limpiezas_enteras_ || fh2_limpiezas_parciales_) {
+      NFSMW_INFORME_ANILLO("[fh2 nativo] limpiezas del juego hechas como borrado: {} enteras, {} en parte (de {} "
+                           "fotogramas)",
+                           fh2_limpiezas_enteras_, fh2_limpiezas_parciales_, fotograma_);
+    }
     // fh2_nativo_msaa: totals since the start.
     if (msaa_pases_ || msaa_fallos_) {
       NFSMW_INFORME_ANILLO("[fh2 nativo] MSAA: {} pases multimuestra ({} de ellos cargan lo anterior), {} a 1x por "
@@ -10716,6 +10742,120 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   bool Fh2BooleanosFijos() {
     return Fh2Alternar(fh2_bool_, REXCVAR_GET(fh2_nativo_booleanos_fijos),
                        REXCVAR_GET(fh2_nativo_booleanos_fijos_alternar_s), "booleanos fijos");
+  }
+  bool Fh2Limpiezas() {
+    return Fh2Alternar(fh2_limpiezas_, REXCVAR_GET(fh2_nativo_limpiezas), REXCVAR_GET(fh2_nativo_limpiezas_alternar_s),
+                       "limpiezas");
+  }
+  // Whether a draw has ever tested or written the stencil of that depth target (claves[4]).
+  bool Fh2StencilUsado(uint64_t clave) const {
+    return std::find(fh2_stencil_usados_.begin(), fh2_stencil_usados_.end(), clave & ~(uint64_t(1) << 15)) !=
+           fh2_stencil_usados_.end();
+  }
+  void Fh2AnotarStencil(uint64_t clave) {
+    if (clave != fh2_stencil_ultimo_) {
+      fh2_stencil_ultimo_ = clave;
+      if (!Fh2StencilUsado(clave)) fh2_stencil_usados_.push_back(clave & ~(uint64_t(1) << 15));
+    }
+  }
+
+  // fh2_nativo_limpiezas. True if the draw is one of the game's clears and all of it is now held in its targets: there
+  // is nothing left to draw. If only some of its targets can be held, those are and the rectangle is still drawn, which
+  // gives them the same values.
+  template <typename Origenes>
+  bool Fh2LimpiezaComoBorrado(const uint32_t* r, const PeticionDibujo& p, const EntradaShader* ps,
+                              const EntradaVertices& entrada, const Origenes& origenes, const uint64_t claves[5],
+                              uint32_t pitch, bool doble, uint32_t mascaras, uint32_t control) {
+    if (!p.vs || !p.vs->shader || p.vs->shader->huella != kHuellaLimpiezaVs || !pitch || oclusion_abierta_ ||
+        claves[1] || claves[2] || claves[3] || (r[gr::XE_GPU_REG_PA_CL_VTE_CNTL] & 0x3F) ||
+        r[gr::XE_GPU_REG_PA_SC_WINDOW_OFFSET]) {
+      return false;
+    }
+    if (claves[0] && (!ps || !ps->shader || ps->shader->huella != kHuellaLimpiezaPs || (mascaras & 0xF) != 0xF ||
+                      (r[gr::XE_GPU_REG_RB_BLENDCONTROL0] & 0x1FFF1FFF) != 0x00010001 ||
+                      ((r[gr::XE_GPU_REG_RB_COLORCONTROL] >> 3) & 0x1))) {
+      return false;
+    }
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, z = 0.0f;
+    VkClearValue color{};
+    bool con_posicion = false, con_color = false;
+    for (const AtributoVertices& a : entrada.atributos) {
+      const bool posicion = a.ubicacion == 0 && a.formato == VK_FORMAT_R32G32B32_SFLOAT;
+      if (!posicion && a.formato != VK_FORMAT_R32G32B32A32_SFLOAT) {
+        return false;
+      }
+      const auto& o = origenes[a.enlace];
+      const uint32_t zancada = entrada.enlaces[a.enlace].zancada, palabras = posicion ? 3 : 4;
+      if (!zancada || o.bytes < zancada * 3) {
+        return false;
+      }
+      for (uint32_t v = 0; v < o.bytes / zancada; ++v) {
+        float f[4] = {};
+        for (uint32_t k = 0; k < palabras; ++k) {
+          uint32_t palabra;
+          std::memcpy(&palabra, o.datos + v * zancada + a.offset + k * 4, 4);
+          f[k] = Flotante(xenos::GpuSwap(palabra, o.orden));
+        }
+        if (posicion) {
+          if (v && f[2] != z) return false;
+          x0 = std::min(x0, f[0]), x1 = std::max(x1, f[0]);
+          y0 = std::min(y0, f[1]), y1 = std::max(y1, f[1]);
+          z = f[2];
+          con_posicion = true;
+        } else {
+          if (v && std::memcmp(f, color.color.float32, sizeof(f)) != 0) return false;
+          std::memcpy(color.color.float32, f, sizeof(f));
+          con_color = true;
+        }
+      }
+    }
+    const uint32_t br = r[gr::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_BR], tl = r[gr::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_TL];
+    if (!con_posicion || (claves[0] && !con_color) || (tl & 0x3FFF3FFF)) {
+      return false;
+    }
+    const float factor = doble ? 2.0f : 1.0f;
+    // In pixels of the target: the edges fall on pixel centers.
+    const float ancho = std::min(x1 + 0.5f, float(br & 0x3FFF)) * factor;
+    const float alto = std::min(y1 + 0.5f, float((br >> 16) & 0x3FFF)) * factor;
+    if (x0 > 0.0f || y0 > 0.0f || ancho < float(pitch)) {
+      return false;
+    }
+    // Which aspects of the depth target it replaces.
+    bool profundidad = false;
+    VkClearValue lejos{};
+    if (claves[4]) {
+      const uint32_t ref = r[gr::XE_GPU_REG_RB_STENCILREFMASK];
+      const bool escribe_z = (control & 0x76) == 0x76;  // test and write on, always
+      const bool escribe_stencil = (control & 0x1) && ((control >> 8) & 0x7) == 7 && ((control >> 14) & 0x7) == 2 &&
+                                   ((ref >> 16) & 0xFF) == 0xFF;
+      profundidad = escribe_z && (escribe_stencil || (!(control & 0x1) && !Fh2StencilUsado(claves[4])));
+      lejos.depthStencil = {std::clamp(z, 0.0f, 1.0f), escribe_stencil ? ref & 0xFF : 0u};
+    }
+    if (!claves[0] && !profundidad) {
+      return false;
+    }
+    TerminarPase();
+    const auto cubre = [&](const ImagenNativa& img) {
+      const float filas = alto * float(img.ancho) / float(pitch);
+      const auto util = alto_util_.find(pitch);
+      return filas >= float(img.alto) ||
+             (area_util_ && util != alto_util_.end() && util->second &&
+              ((uint32_t(filas) + 63) & ~63u) >= util->second);  // rounded up as alto_util_ is
+    };
+    bool todo = true;
+    if (claves[0]) {
+      ImagenNativa* img = contexto_->DestinoColor(uint32_t(claves[0] >> 24) & 0xFFF, uint32_t(claves[0] >> 16) & 0xF,
+                                                  pitch);
+      todo = img && cubre(*img) && contexto_->DiferirBorrado(*img, color) && todo;
+    }
+    if (claves[4]) {
+      ImagenNativa* img = profundidad ? contexto_->DestinoProfundidad(uint32_t(claves[4] >> 24) & 0xFFF,
+                                                                      uint32_t(claves[4] >> 16) & 0x1, pitch)
+                                      : nullptr;
+      todo = img && cubre(*img) && contexto_->DiferirBorrado(*img, lejos) && todo;
+    }
+    ++(todo ? fh2_limpiezas_enteras_ : fh2_limpiezas_parciales_);
+    return todo;
   }
   bool Fh2Atajos() {
     return Fh2Alternar(fh2_atajos_, REXCVAR_GET(fh2_nativo_atajos), REXCVAR_GET(fh2_nativo_atajos_alternar_s),
@@ -16496,6 +16636,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
 #if defined(FH2_RECOMP)
   bool fh2_fijos_ = true;  // Fh2ElementosFijos
   Fh2Alternado fh2_bool_, fh2_atajos_;  // Fh2BooleanosFijos, Fh2Atajos
+  Fh2Alternado fh2_limpiezas_;
+  uint64_t fh2_limpiezas_enteras_ = 0, fh2_limpiezas_parciales_ = 0;
+  std::vector<uint64_t> fh2_stencil_usados_;
+  uint64_t fh2_stencil_ultimo_ = 0;
   // Pipelines created with fixed booleans, and how many there would be without them (keys with those bits cleared).
   std::unordered_set<uint64_t> fh2_bool_bases_;
   uint32_t fh2_bool_creados_ = 0;

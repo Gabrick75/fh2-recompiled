@@ -201,6 +201,12 @@ class ContextoDestinos {
   // Render targets already in GENERAL. May record commands: call outside a pass.
   virtual ImagenNativa* DestinoColor(uint32_t base, uint32_t formato, uint32_t pitch) = 0;
   virtual ImagenNativa* DestinoProfundidad(uint32_t base, uint32_t formato, uint32_t pitch) = 0;
+  // fh2_nativo_limpiezas: holds a clear of the whole target (one of the two above returned it) for the next pass on it.
+  // False if held clears are off.
+  virtual bool DiferirBorrado(ImagenNativa& imagen, const VkClearValue& valor) {
+    (void)imagen, (void)valor;
+    return false;
+  }
   // Texture resolved by C2 at that physical address, or nullptr.
   virtual const ImagenNativa* TexturaResuelta(uint32_t direccion) = 0;
   // FH2: a depth resolve seen as 8_8_8_8 (raw depth and stencil bits), or nullptr.
