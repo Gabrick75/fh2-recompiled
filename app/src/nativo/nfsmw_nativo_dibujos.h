@@ -405,6 +405,26 @@ class DibujosVulkan {
     (void)area;
     return false;
   }
+  // fh2_nativo_copias_en_pase. Whether the scaled resolve copy can be drawn into an image of this format (its pipeline
+  // is created here), and the copy itself: `area` of `destino` drawn by one triangle that reads the set's image, in a
+  // pass that neither loads nor clears. `layout` is the pipeline layout both were made with. False if it could not.
+  virtual bool CopiaEnPasePosible(VkFormat formato, VkPipelineLayout layout) {
+    (void)formato;
+    (void)layout;
+    return false;
+  }
+  virtual bool CopiarColorEnPase(VkCommandBuffer comandos, const ImagenNativa& destino, const VkRect2D& area,
+                                 VkPipelineLayout layout, VkDescriptorSet conjunto, const void* constantes,
+                                 uint32_t bytes_constantes) {
+    (void)comandos;
+    (void)destino;
+    (void)area;
+    (void)layout;
+    (void)conjunto;
+    (void)constantes;
+    (void)bytes_constantes;
+    return false;
+  }
   // Right before submitting: closes the pass and publishes the upload buffer.
   virtual void AntesDeEnviar() = 0;
   // Starts work in that work slot. Its upload buffer starts over: the GPU has finished the last work

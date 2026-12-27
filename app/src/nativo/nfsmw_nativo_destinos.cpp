@@ -742,6 +742,21 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_reciclar_resueltas, true, "FH2",
 REXCVAR_DEFINE_INT32(fh2_nativo_reciclar_resueltas_alternar_s, 0, "FH2",
                      "Test: alternate fh2_nativo_reciclar_resueltas on/off every this many seconds, logged "
                      "('reciclaje A/B'); 0 = use the cvar");
+/*
+ * FH2 resolves its HDR scene and its blurs with an exponent bias, about half of its copies, and those went through a
+ * compute shader. On a tiler that is a fragment -> compute -> fragment round trip in the middle of the frame, each with
+ * its own drain, and the STORAGE usage the compute shader needs keeps the resolved textures out of the GPU's
+ * framebuffer compression on Mali. Tablet with a Mali-G57 MC1 at 384x216 (2026-12-26): 9.9 of 36 ms were copies.
+ * Drawn in a pass there is no other stage to wait for, and the textures do not need STORAGE.
+ */
+REXCVAR_DEFINE_BOOL(fh2_nativo_copias_en_pase, false, "FH2",
+                    "Native renderer: the resolves with an exponent bias are drawn in a render pass instead of "
+                    "dispatched to a compute shader, and their textures are created without STORAGE usage")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+REXCVAR_DEFINE_INT32(fh2_nativo_copias_en_pase_alternar_s, 0, "FH2",
+                     "Test: alternate fh2_nativo_copias_en_pase on/off every this many seconds and log the FPS and the "
+                     "GPU time of each window ('copias en pase A/B'). The textures keep STORAGE in both. 0 = use the cvar")
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
 REXCVAR_DEFINE_INT32(fh2_nativo_reciclar_resueltas_mb, 64, "FH2",
                      "Most memory the resolved texture pool may hold, estimated at 8 bytes a pixel (MB)");
 REXCVAR_DEFINE_BOOL(fh2_nativo_variantes_limpias, true, "FH2",
@@ -2999,6 +3014,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     // next frame finds its own composite and HUD, and asks again whether the presenter wants the mask.
     Imagen* foto_hud = nullptr;
 #if defined(FH2_RECOMP)
+    Fh2AbCopiasEnPase();
     if (fh2_hdr_foto_lista_) {
       foto_hud = &fh2_hdr_foto_;
     }
@@ -5892,7 +5908,10 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                                               ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
                                               : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
 #if defined(FH2_RECOMP)
-    const bool almacenamiento = !EsProfundidadFormato(formato_host) && Fh2FormatoEscalable(formato_host);
+    // fh2_nativo_copias_en_pase, once its pipeline exists for this format: the compute copy will not write it.
+    const bool almacenamiento = !EsProfundidadFormato(formato_host) && Fh2FormatoEscalable(formato_host) &&
+                                !(REXCVAR_GET(fh2_nativo_copias_en_pase_alternar_s) <= 0 &&
+                                  Fh2CopiaEnPase(formato_host));
 #else
     const bool almacenamiento = false;
 #endif
@@ -6188,6 +6207,66 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     return (propiedades.optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT) != 0;
   }
 
+  // Whether the scaled copy to a texture of this format is drawn in a pass now (fh2_nativo_copias_en_pase).
+  bool Fh2CopiaEnPase(VkFormat formato) {
+    const int32_t periodo = REXCVAR_GET(fh2_nativo_copias_en_pase_alternar_s);
+    if (!(periodo > 0 ? fh2_ab_en_pase_ : REXCVAR_GET(fh2_nativo_copias_en_pase)) || !dibujos_ || fh2_pase_fallo_ ||
+        !REXCVAR_GET(nfsmw_nativo_sincronizacion_gpu)) {  // without it the passes have no dependencies
+      return false;
+    }
+    if (fh2_pase_pipeline_layout_ == VK_NULL_HANDLE) {
+      const VkDescriptorSetLayoutBinding enlace{0, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT,
+                                                nullptr};
+      VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+      info.bindingCount = 1;
+      info.pBindings = &enlace;
+      const VkPushConstantRange rango{VK_SHADER_STAGE_FRAGMENT_BIT, 0, 32};
+      VkPipelineLayoutCreateInfo info_layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+      info_layout.setLayoutCount = 1;
+      info_layout.pSetLayouts = &fh2_pase_layout_;
+      info_layout.pushConstantRangeCount = 1;
+      info_layout.pPushConstantRanges = &rango;
+      if (dfn_.vkCreateDescriptorSetLayout(device_, &info, nullptr, &fh2_pase_layout_) != VK_SUCCESS ||
+          dfn_.vkCreatePipelineLayout(device_, &info_layout, nullptr, &fh2_pase_pipeline_layout_) != VK_SUCCESS) {
+        fh2_pase_fallo_ = true;
+        return false;
+      }
+    }
+    return dibujos_->CopiaEnPasePosible(formato, fh2_pase_pipeline_layout_);
+  }
+
+  // Once per presented frame: closes a window of fh2_nativo_copias_en_pase_alternar_s and logs what it cost. The GPU
+  // times need the per-category timestamps (fh2_nativo_medir_gpu); they arrive a frame or two late.
+  void Fh2AbCopiasEnPase() {
+    const int32_t periodo = REXCVAR_GET(fh2_nativo_copias_en_pase_alternar_s);
+    if (periodo <= 0) return;
+    const auto ahora = std::chrono::steady_clock::now();
+    if (fh2_ab_desde_ == std::chrono::steady_clock::time_point{}) {
+      fh2_ab_desde_ = ahora;
+      fh2_ab_gpu_ = gpu_categorias_ns_;
+    }
+    ++fh2_ab_fotogramas_;
+    const double s = std::chrono::duration<double>(ahora - fh2_ab_desde_).count();
+    if (s < periodo) return;
+    double total = 0.0;
+    const auto ms = [&](uint32_t categoria) {
+      return double(gpu_categorias_ns_[categoria] - fh2_ab_gpu_[categoria]) / 1e6 / fh2_ab_fotogramas_;
+    };
+    for (uint32_t i = 0; i < kGpuCategorias; ++i) {
+      if (i != kGpuHuecoEntreTrabajos) total += ms(i);
+    }
+    REXLOG_INFO("[fh2 nativo] copias en pase A/B: {} durante {:.1f} s: {:.2f} fps, GPU {:.2f} ms por fotograma (escena "
+                "{:.2f}, sin profundidad {:.2f}, copias {:.2f}, borrados {:.2f}), {:.1f} copias con escala por fotograma",
+                fh2_ab_en_pase_ ? "PASE" : "COMPUTE", s, fh2_ab_fotogramas_ / s, total, ms(kGpuEscena),
+                ms(kGpuEscenaSinProfundidad), ms(kGpuCopias), ms(kGpuBorrados),
+                double(fh2_copias_escaladas_ - fh2_ab_copias_) / fh2_ab_fotogramas_);
+    fh2_ab_en_pase_ = !fh2_ab_en_pase_;
+    fh2_ab_desde_ = ahora;
+    fh2_ab_gpu_ = gpu_categorias_ns_;
+    fh2_ab_copias_ = fh2_copias_escaladas_;
+    fh2_ab_fotogramas_ = 0;
+  }
+
   VkPipeline Fh2PipelineEscala(VkFormat formato) {
     if (fh2_escala_fallo_) return VK_NULL_HANDLE;
     const auto it = fh2_escala_pipelines_.find(formato);
@@ -6312,11 +6391,13 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   // (x0, y0) to (dx, dy) times escala. False if it cannot (the caller copies as before).
   bool Fh2CopiarConEscala(Imagen& origen, Imagen& destino, int32_t x0, int32_t y0, uint32_t dx, uint32_t dy, uint32_t w,
                           uint32_t h, float escala, float maximo) {
-    if (!destino.fh2_almacenamiento || origen.vista == VK_NULL_HANDLE || destino.vista == VK_NULL_HANDLE) return false;
+    if (origen.vista == VK_NULL_HANDLE || destino.vista == VK_NULL_HANDLE) return false;
+    const bool en_pase = Fh2CopiaEnPase(destino.formato);
+    if (!en_pase && !destino.fh2_almacenamiento) return false;
     Fh2AplicarBorrado(origen);
     Fh2ResolverMs(origen.imagen);
-    const VkPipeline pipeline = Fh2PipelineEscala(destino.formato);
-    if (pipeline == VK_NULL_HANDLE) return false;
+    const VkPipeline pipeline = en_pase ? VK_NULL_HANDLE : Fh2PipelineEscala(destino.formato);
+    if (!en_pase && pipeline == VK_NULL_HANDLE) return false;
     if (fh2_escala_pool_ == VK_NULL_HANDLE) {
       fh2_escala_pool_ = Fh2CrearPoolEscala();
       if (fh2_escala_pool_ == VK_NULL_HANDLE) {
@@ -6325,7 +6406,8 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       }
       fh2_escala_sets_libres_ = kFh2SetsEscalaPorPool;
     }
-    const auto clave = std::make_pair(origen.vista, destino.vista);
+    // In a pass the destination is an attachment, not a descriptor: one set per render target.
+    const auto clave = std::make_pair(origen.vista, en_pase ? VkImageView(VK_NULL_HANDLE) : destino.vista);
     auto it = fh2_escala_sets_.find(clave);
     if (it == fh2_escala_sets_.end()) {
       if (!fh2_escala_sets_libres_ && !Fh2TrocarPoolEscala()) {
@@ -6347,7 +6429,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       VkDescriptorSetAllocateInfo reserva{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
       reserva.descriptorPool = fh2_escala_pool_;
       reserva.descriptorSetCount = 1;
-      reserva.pSetLayouts = &fh2_escala_layout_;
+      reserva.pSetLayouts = en_pase ? &fh2_pase_layout_ : &fh2_escala_layout_;
       VkDescriptorSet set = VK_NULL_HANDLE;
       if (dfn_.vkAllocateDescriptorSets(device_, &reserva, &set) != VK_SUCCESS) return false;
       --fh2_escala_sets_libres_;
@@ -6362,8 +6444,21 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
         escrituras[b].descriptorType = b ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
         escrituras[b].pImageInfo = &imagenes[b];
       }
-      dfn_.vkUpdateDescriptorSets(device_, 2, escrituras, 0, nullptr);
+      dfn_.vkUpdateDescriptorSets(device_, en_pase ? 1 : 2, escrituras, 0, nullptr);
       it = fh2_escala_sets_.emplace(clave, set).first;
+    }
+    struct {
+      int32_t origen[2], destino[2], tamano[2];
+      float escala, maximo;
+    } constantes{{x0, y0}, {int32_t(dx), int32_t(dy)}, {int32_t(w), int32_t(h)}, escala, maximo};
+    if (en_pase) {
+      // The pass's external dependencies wait for the render target's writes and make this one visible.
+      if (!dibujos_->CopiarColorEnPase(comandos_trabajo_, destino, {{int32_t(dx), int32_t(dy)}, {w, h}},
+                                       fh2_pase_pipeline_layout_, it->second, &constantes, sizeof(constantes))) {
+        return false;
+      }
+      ++fh2_copias_escaladas_;
+      return true;
     }
     VkMemoryBarrier barrera{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
     barrera.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT;
@@ -6375,10 +6470,6 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     dfn_.vkCmdBindPipeline(comandos_trabajo_, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     dfn_.vkCmdBindDescriptorSets(comandos_trabajo_, VK_PIPELINE_BIND_POINT_COMPUTE, fh2_escala_pipeline_layout_, 0, 1,
                                  &it->second, 0, nullptr);
-    struct {
-      int32_t origen[2], destino[2], tamano[2];
-      float escala, maximo;
-    } constantes{{x0, y0}, {int32_t(dx), int32_t(dy)}, {int32_t(w), int32_t(h)}, escala, maximo};
     dfn_.vkCmdPushConstants(comandos_trabajo_, fh2_escala_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                             sizeof(constantes), &constantes);
     dfn_.vkCmdDispatch(comandos_trabajo_, (w + 7) / 8, (h + 7) / 8, 1);
@@ -8603,6 +8694,14 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   uint64_t fh2_escala_trocas_ = 0, fh2_escala_pools_creados_ = 0;
   bool fh2_escala_fallo_ = false;
   uint64_t fh2_copias_escaladas_ = 0;
+  // fh2_nativo_copias_en_pase: the layouts of the drawn copy (its sets come from the same pools) and the A/B windows.
+  VkDescriptorSetLayout fh2_pase_layout_ = VK_NULL_HANDLE;
+  VkPipelineLayout fh2_pase_pipeline_layout_ = VK_NULL_HANDLE;
+  bool fh2_pase_fallo_ = false;
+  bool fh2_ab_en_pase_ = false;
+  std::chrono::steady_clock::time_point fh2_ab_desde_{};
+  std::array<uint64_t, kGpuCategorias> fh2_ab_gpu_{};
+  uint64_t fh2_ab_copias_ = 0, fh2_ab_fotogramas_ = 0;
   // Depth resolves read as 8_8_8_8 (Fh2EmpaquetarProfundidad): the packed texture per address, the depth and
   // stencil views of each depth render target, and the descriptor sets per (depth view, packed texture view).
   std::map<uint32_t, Imagen> fh2_empaquetadas_;

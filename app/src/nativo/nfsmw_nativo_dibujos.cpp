@@ -30,6 +30,7 @@
 //   equivalent.
 
 #include "nfsmw_nativo_dibujos.h"
+#include "shaders/fh2_copia_escala_spv.h"
 #include "nfsmw_esperas_tiron.h"
 
 #include "nfsmw_nativo_vertices_dedupe.h"
@@ -2572,6 +2573,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     PararEscritorCache();  // writes whatever is still pending
     for (auto& [clave, par] : pipelines_) {
       dfn_.vkDestroyPipeline(device_, par.second, nullptr);
+    }
+    for (auto& [formato, pipeline] : pipelines_copia_) {
+      if (pipeline != VK_NULL_HANDLE) dfn_.vkDestroyPipeline(device_, pipeline, nullptr);
     }
     if (cache_pipelines_ != VK_NULL_HANDLE) {
       destruir_cache_(device_, cache_pipelines_, nullptr);
@@ -7240,6 +7244,123 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     inicio.pClearValues = &borrado;
     dfn_.vkCmdBeginRenderPass(comandos, &inicio, VK_SUBPASS_CONTENTS_INLINE);
     dfn_.vkCmdEndRenderPass(comandos);
+    return true;
+  }
+
+  // fh2_nativo_copias_en_pase (see the cvar in nfsmw_nativo_destinos.cpp).
+  bool CopiaEnPasePosible(VkFormat formato, VkPipelineLayout layout) override {
+    const auto it = pipelines_copia_.find(formato);
+    if (it != pipelines_copia_.end()) {
+      return it->second != VK_NULL_HANDLE;
+    }
+    VkPipeline& pipeline = pipelines_copia_[formato];
+    pipeline = CrearPipelineCopia(formato, layout);
+    REXLOG_INFO("[fh2 nativo] copias en pase: pipeline para el formato {}: {}", uint32_t(formato),
+                pipeline != VK_NULL_HANDLE ? "creado" : "NO se pudo, sigue el compute");
+    return pipeline != VK_NULL_HANDLE;
+  }
+
+  VkPipeline CrearPipelineCopia(VkFormat formato, VkPipelineLayout layout) {
+    const uint32_t formatos[5] = {uint32_t(formato), 0, 0, 0, 0};
+    const VkRenderPass pase = PaseDe(formatos, kCargaIgnorar);
+    if (pase == VK_NULL_HANDLE) {
+      return VK_NULL_HANDLE;
+    }
+    VkShaderModule modulos[2] = {};
+    const uint32_t* codigos[2] = {kFh2CopiaEscalaVs, kFh2CopiaEscalaPs};
+    const size_t bytes[2] = {sizeof(kFh2CopiaEscalaVs), sizeof(kFh2CopiaEscalaPs)};
+    VkPipelineShaderStageCreateInfo etapas[2]{};
+    bool bien = true;
+    for (uint32_t i = 0; i < 2; ++i) {
+      VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
+      info.codeSize = bytes[i];
+      info.pCode = codigos[i];
+      bien = bien && dfn_.vkCreateShaderModule(device_, &info, nullptr, &modulos[i]) == VK_SUCCESS;
+      etapas[i].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+      etapas[i].stage = i ? VK_SHADER_STAGE_FRAGMENT_BIT : VK_SHADER_STAGE_VERTEX_BIT;
+      etapas[i].module = modulos[i];
+      etapas[i].pName = "main";
+    }
+    VkPipelineVertexInputStateCreateInfo vertices{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    VkPipelineInputAssemblyStateCreateInfo ensamblado{VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO};
+    ensamblado.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo ventana{VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO};
+    ventana.viewportCount = 1;
+    ventana.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo rasterizado{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
+    rasterizado.polygonMode = VK_POLYGON_MODE_FILL;
+    rasterizado.cullMode = VK_CULL_MODE_NONE;
+    rasterizado.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo muestras{VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO};
+    muestras.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineColorBlendAttachmentState adjunto{};
+    adjunto.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT |
+                             VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo mezcla{VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
+    mezcla.attachmentCount = 1;
+    mezcla.pAttachments = &adjunto;
+    const VkDynamicState dinamicos[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dinamico{VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO};
+    dinamico.dynamicStateCount = 2;
+    dinamico.pDynamicStates = dinamicos;
+    VkGraphicsPipelineCreateInfo info{VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO};
+    info.stageCount = 2;
+    info.pStages = etapas;
+    info.pVertexInputState = &vertices;
+    info.pInputAssemblyState = &ensamblado;
+    info.pViewportState = &ventana;
+    info.pRasterizationState = &rasterizado;
+    info.pMultisampleState = &muestras;
+    info.pColorBlendState = &mezcla;
+    info.pDynamicState = &dinamico;
+    info.layout = layout;
+    info.renderPass = pase;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (bien && dfn_.vkCreateGraphicsPipelines(device_, VK_NULL_HANDLE, 1, &info, nullptr, &pipeline) != VK_SUCCESS) {
+      pipeline = VK_NULL_HANDLE;
+    }
+    for (VkShaderModule modulo : modulos) {
+      if (modulo != VK_NULL_HANDLE) dfn_.vkDestroyShaderModule(device_, modulo, nullptr);
+    }
+    return pipeline;
+  }
+
+  bool CopiarColorEnPase(VkCommandBuffer comandos, const ImagenNativa& destino, const VkRect2D& area,
+                         VkPipelineLayout layout, VkDescriptorSet conjunto, const void* constantes,
+                         uint32_t bytes_constantes) override {
+    if (comandos == VK_NULL_HANDLE || destino.vista == VK_NULL_HANDLE || !area.extent.width || !area.extent.height ||
+        area.offset.x < 0 || area.offset.y < 0 || uint32_t(area.offset.x) + area.extent.width > destino.ancho ||
+        uint32_t(area.offset.y) + area.extent.height > destino.alto || !CopiaEnPasePosible(destino.formato, layout)) {
+      return false;
+    }
+    TerminarPase();  // a pass cannot be opened inside another
+    const uint32_t formatos[5] = {uint32_t(destino.formato), 0, 0, 0, 0};
+    const VkRenderPass pase = PaseDe(formatos, kCargaIgnorar);  // every pixel of the render area is written
+    std::array<VkImageView, 5> vistas{};
+    vistas[0] = destino.vista;
+    const VkFramebuffer framebuffer =
+        pase ? FramebufferDe(pase, vistas, destino.ancho, destino.alto) : VK_NULL_HANDLE;
+    if (framebuffer == VK_NULL_HANDLE) {
+      return false;
+    }
+    VkRenderPassBeginInfo inicio{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
+    inicio.renderPass = pase;
+    inicio.framebuffer = framebuffer;
+    inicio.renderArea = area;
+    dfn_.vkCmdBeginRenderPass(comandos, &inicio, VK_SUBPASS_CONTENTS_INLINE);
+    dfn_.vkCmdBindPipeline(comandos, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines_copia_[destino.formato]);
+    dfn_.vkCmdBindDescriptorSets(comandos, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &conjunto, 0, nullptr);
+    dfn_.vkCmdPushConstants(comandos, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, bytes_constantes, constantes);
+    const VkViewport ventana{0.0f, 0.0f, float(destino.ancho), float(destino.alto), 0.0f, 1.0f};
+    dfn_.vkCmdSetViewport(comandos, 0, 1, &ventana);
+    dfn_.vkCmdSetScissor(comandos, 0, 1, &area);
+    dfn_.vkCmdDraw(comandos, 3, 1, 0, 0);
+    dfn_.vkCmdEndRenderPass(comandos);
+    // The game's pipeline, sets and dynamic state are no longer what this buffer has: the next draw sets them all, as
+    // in a new buffer (Dibujar).
+    grabacion_generacion_ = UINT64_MAX;
+    pipeline_enlazado_ = VK_NULL_HANDLE;
+    sets_enlazados_ = false;
     return true;
   }
 
@@ -16375,6 +16496,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   VkRenderPass pase_rp_ = VK_NULL_HANDLE;
   uint64_t grabacion_generacion_ = UINT64_MAX;
   VkPipeline pipeline_enlazado_ = VK_NULL_HANDLE;
+  std::map<VkFormat, VkPipeline> pipelines_copia_;  // CopiaEnPasePosible; a null one failed
   bool sets_enlazados_ = false;
 
   uint32_t diagnosticos_ = 0;
