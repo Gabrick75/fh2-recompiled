@@ -987,7 +987,7 @@ struct LecturaPendiente {
 // Output slots with nfsmw_nativo_salida_sin_espera (without it, only slot 0 is used).
 constexpr uint32_t kRanurasSalida = 3;
 // GPU timestamps per slot (the last one is kept for the final timestamp).
-constexpr uint32_t kMarcasPorRanura = 1024;  // only 128 of them without fh2_nativo_perfil_pases_s (MarcasUsadas)
+constexpr uint32_t kMarcasPorRanura = 4096;  // only 128 of them without fh2_nativo_perfil_pases_s (MarcasUsadas)
 constexpr uint8_t kGpuFin = 0xFF;
 // Host occlusion queries per work unit (draw spans of the game's queries).
 constexpr uint32_t kOclusionesPorRanura = 32;
