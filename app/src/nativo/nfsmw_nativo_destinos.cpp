@@ -2030,22 +2030,24 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   // map node stays, so estado_destino_ and the deferred-clear list stay valid). Carries over the held clear
   // and resuelta_base so the recreation is invisible. Fires at most once per target: full height is what the
   // old formula always made.
-  bool RecrearDestinoAlto(Imagen& destino, uint32_t base, uint32_t formato, uint32_t pitch) {
+  // The old image goes to the graveyard and not to Destruir: the commands being recorded have just drawn into it and
+  // earlier submissions may still be on the GPU. Destroying it here brought Qualcomm's driver down (SIGSEGV).
+  bool RecrearDestinoAlto(Imagen& destino, uint32_t base, uint32_t formato, uint32_t pitch, int32_t fila_final) {
     const uint32_t alto = std::min(kAltoMaximoDestino, std::max<uint32_t>(720, (pitch + 15) & ~15u));
     if (alto <= destino.alto) {
       return true;
     }
-    REXLOG_WARN("[nativo] C2: destino {:03X} pitch {} resolvio por debajo de la altura {}: vuelve a {}",
-                base, formato, pitch, destino.alto, alto);
-    const bool borraba = destino.fh2_borrar;
-    const VkClearValue valor = destino.fh2_valor_borrar;
-    const uint32_t resuelta_base = destino.resuelta_base;
-    Destruir(destino);
+    REXLOG_WARN("[nativo] C2: destino {:03X} formato {} pitch {} se resuelve hasta la fila {} y mide {}: pasa a {}",
+                base, formato, pitch, fila_final, destino.alto, alto);
+    if (dibujos_) {
+      dibujos_->TerminarPase();
+    }
     uint32_t ancho_imagen = pitch, alto_imagen = alto;
     Fh2Escalar(pitch, alto, ancho_imagen, alto_imagen);
     const VkFormat formato_host = FormatoHostDestinoColor(formato);
+    Imagen nueva;
     if (formato_host == VK_FORMAT_UNDEFINED ||
-        !Crear(destino, ancho_imagen, alto_imagen,
+        !Crear(nueva, ancho_imagen, alto_imagen,
                VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                formato_host)) {
@@ -2053,14 +2055,46 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       return false;
     }
     if (ancho_imagen != pitch) {
-      destino.ancho_guest = pitch;
-      destino.alto_guest = alto;
+      nueva.ancho_guest = pitch;
+      nueva.alto_guest = alto;
     }
+    Preparar(nueva);
+    const bool borraba = destino.fh2_borrar;
+    const VkClearValue valor = destino.fh2_valor_borrar;
+    if (!borraba && destino.preparada && nueva.preparada && copiar_imagen_) {
+      // What has been drawn so far goes along.
+      Fh2ResolverMs(destino.imagen);
+      BarreraMemoria(VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+      VkImageCopy region{};
+      region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+      region.extent = {std::min(destino.ancho, nueva.ancho), std::min(destino.alto, nueva.alto), 1};
+      Fh2CopiarImagen(comandos_trabajo_, destino.imagen, VK_IMAGE_LAYOUT_GENERAL, nueva.imagen,
+                      VK_IMAGE_LAYOUT_GENERAL, 1, &region);
+      BarreraMemoria(VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT);
+    }
+    nueva.contenido_invalido = destino.contenido_invalido;
+    nueva.resuelta_base = destino.resuelta_base;
+    // The lists that point at the target's node (held clears, pending MSAA resolves) let go of the old image.
+    if (dibujos_) dibujos_->OlvidarMsPendiente(&destino);
+    fh2_por_borrar_.erase(std::remove(fh2_por_borrar_.begin(), fh2_por_borrar_.end(), &destino), fh2_por_borrar_.end());
+    destino.fh2_borrar = false;
+    SoltarReferencias(destino);
+    fh2_cementerio_.push_back({destino, envios_ + 1});
+    destino = nueva;
+    if (dibujos_) dibujos_->InvalidarTexturas();
     if (borraba) {
       Fh2DiferirBorrado(destino, valor);
     }
-    destino.resuelta_base = resuelta_base;
     return true;
+  }
+
+  void BarreraMemoria(VkAccessFlags escrito, VkAccessFlags leido) {
+    VkMemoryBarrier barrera{VK_STRUCTURE_TYPE_MEMORY_BARRIER};
+    barrera.srcAccessMask = escrito;
+    barrera.dstAccessMask = leido;
+    dfn_.vkCmdPipelineBarrier(comandos_trabajo_, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT,
+                              0, 1, &barrera, 0, nullptr, 0, nullptr);
   }
 #endif
 
@@ -2344,7 +2378,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     // Self-healing for fh2_nativo_destinos_exactos: a resolve below the exact-size image grows it back to
     // full height instead of clipping pixels (y1 is already in image pixels here).
     if (resuelta && y1 > int32_t(destino_render->alto)) {
-      if (!RecrearDestinoAlto(*destino_render, info_color & 0xFFF, formato_color, pitch)) {
+      if (!RecrearDestinoAlto(*destino_render, info_color & 0xFFF, formato_color, pitch, y1)) {
         return false;
       }
     }
@@ -5535,8 +5569,10 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     uint32_t alto = std::min(kAltoMaximoDestino, std::max<uint32_t>(720, (pitch + 15) & ~15u));
 #if defined(FH2_RECOMP)
     // fh2_nativo_destinos_exactos: small targets at their exact height (the game resolves at most their pitch
-    // rows; Copiar grows the image back if it ever resolves below it).
-    if (REXCVAR_GET(fh2_nativo_destinos_exactos) && pitch > 0 && pitch < 320) {
+    // rows; Copiar grows the image back if it ever resolves below it). Not the 8_8_8_8 ones: loading some cars
+    // composes textures in targets of pitch 240 and 160 down to rows 760 and 392, and what is drawn below the image
+    // is lost.
+    if (REXCVAR_GET(fh2_nativo_destinos_exactos) && formato != 0 && pitch > 0 && pitch < 320) {
       alto = std::min(kAltoMaximoDestino, (pitch + 15) & ~15u);
     }
 #endif
