@@ -3946,6 +3946,23 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                                                      3 * alineacion_ubo_
                                                : 0);
     if (necesarios > kTamanoSubida) {
+#if defined(FH2_RECOMP)
+      // The garage light on Mali: VS n398 is refused here once per frame, never on Adreno. What makes it that big.
+      static uint32_t avisos_13 = 0;
+      if (avisos_13 < 12) {
+        ++avisos_13;
+        REXLOG_INFO("[fh2 nativo] causa 13: VS n{} PS n{} tipo {} fuente {} cuenta {} vmin {} vmax {} desplazamiento {} "
+                    "indices32 {} reinicio {} DMA {:08X}/{:08X}; {} bytes: vertices {} indices {} buscas {} texturas {} "
+                    "hueco {}",
+                    p.vs->numero, ps ? int(ps->numero) : -1, tipo, fuente, cuenta, vmin, vmax, desplazamiento, indices32,
+                    reinicio, r[gr::XE_GPU_REG_VGT_DMA_BASE], r[gr::XE_GPU_REG_VGT_DMA_SIZE], necesarios, bytes_vertices,
+                    bytes_indices, bytes_buscas_fh2, bytes_texturas, hueco_base_cero);
+        for (const EnlaceVertices& enlace : entrada->enlaces) {
+          REXLOG_INFO("[fh2 nativo] causa 13:   ranura {} zancada {} fetch {:08X} {:08X}", enlace.ranura, enlace.zancada,
+                      r[kRegFetch + enlace.ranura * 2], r[kRegFetch + enlace.ranura * 2 + 1]);
+        }
+      }
+#endif
       return Rechazar(13, "dibujo mayor que el bufer de subida");
     }
     bytes_buscas_fh2_total_ += bytes_buscas_fh2;
