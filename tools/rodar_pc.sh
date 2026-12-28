@@ -4,6 +4,7 @@
 # (mnk_mode): Enter or X = Start, Space = A, Backspace = B, L = X, P = Y, WASD = left stick,
 # arrows = right stick, E / O = right trigger (throttle), Q / I = left trigger (brake),
 # Tab = Back, 1 / 3 = shoulders, Shift + arrows = d-pad.
+# The mouse turns the camera, which stays where it is left; the middle button brings it back behind the car.
 # That is the "pad" layout. The "race" layout (--mnk_preset=race) is the driving one: A/D steer,
 # W throttle, S brake, Space handbrake, arrows camera, IJKL d-pad, Enter start, Esc back.
 # A key takes mnk_rampa seconds (0.15 by default) to reach the full turn; 0 turns at once.
@@ -43,7 +44,7 @@ if [ -n "${FPS:-}" ]; then
   esac
 fi
 CMD=("$BUILD/fh2" --game_data_root="$RAIZ/assets/game_root" --user_data_root="$USER_DIR"
-     --log_file="$RUN/fh2.log" --gpu_plugin=xenos --mnk_mode=true
+     --log_file="$RUN/fh2.log" --gpu_plugin=xenos --mnk_mode=true --mnk_mouse=true
      --gpu_allow_invalid_fetch_constants=true --log_max_file_size_mb=200 "$@")
 # Muted unless SOM=1 ("som" means "sound"): the user asked for silent test runs.
 if [ "${SOM:-0}" != 1 ]; then

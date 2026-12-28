@@ -26,6 +26,19 @@ namespace rex::input::mnk {
 void SetMouseLookActive(bool active);
 bool IsMouseLookActive();
 
+// Mouse movement for a camera that takes it as an angle instead of a right stick: a stick is a position that
+// springs back, so a camera that only reads the stick cannot be left where the mouse put it.
+struct MouseLook {
+  float dx = 0.0f;  // movement since the last call, in pixels, right and down positive
+  float dy = 0.0f;
+  bool recenter = false;  // the middle button was pressed
+};
+// Any thread. While it is called (at least every quarter of a second) the movement comes here and not to the right
+// stick, so menus, which do not call it, keep the mouse on the stick.
+MouseLook TakeMouseLook();
+// As if the mouse had moved (tests).
+void AddMouseLook(float dx, float dy);
+
 class MnkInputDriver final : public InputDriver,
                              public rex::ui::WindowInputListener,
                              public rex::ui::WindowListener {

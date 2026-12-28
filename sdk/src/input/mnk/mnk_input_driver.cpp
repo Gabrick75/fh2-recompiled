@@ -247,6 +247,22 @@ bool TokenPressed(const bool (&key_down)[256], std::string_view token, uint8_t l
 
 std::atomic<bool> mouse_look_active{true};
 
+// The camera that takes the mouse itself (TakeMouseLook).
+constexpr int64_t kLookOwnerMs = 250;
+std::mutex look_mutex;
+MouseLook look;
+std::atomic<int64_t> look_taken_ms{INT64_MIN / 2};
+
+int64_t NowMs() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now().time_since_epoch())
+      .count();
+}
+
+bool CameraOwnsMouse() {
+  return NowMs() - look_taken_ms.load(std::memory_order_relaxed) < kLookOwnerMs;
+}
+
 }  // namespace
 
 void SetMouseLookActive(bool active) {
@@ -255,6 +271,25 @@ void SetMouseLookActive(bool active) {
 
 bool IsMouseLookActive() {
   return mouse_look_active.load(std::memory_order_relaxed);
+}
+
+MouseLook TakeMouseLook() {
+  // Movement from before a pause is not the camera's.
+  const bool stale = !CameraOwnsMouse();
+  look_taken_ms.store(NowMs(), std::memory_order_relaxed);
+  std::lock_guard lock(look_mutex);
+  MouseLook taken = look;
+  look = MouseLook{};
+  if (stale || !REXCVAR_GET(mnk_mouse) || !IsMouseLookActive()) {
+    return MouseLook{};
+  }
+  return taken;
+}
+
+void AddMouseLook(float dx, float dy) {
+  std::lock_guard lock(look_mutex);
+  look.dx += dx;
+  look.dy += dy;
 }
 
 using rex::ui::VirtualKey;
@@ -694,6 +729,10 @@ void MnkInputDriver::OnMouseDown(rex::ui::MouseEvent& e) {
       break;
     case rex::ui::MouseEvent::Button::kMiddle:
       SetKeyState(static_cast<uint16_t>(VirtualKey::kMButton), true);
+      if (CameraOwnsMouse()) {
+        std::lock_guard look_lock(look_mutex);
+        look.recenter = true;
+      }
       break;
     default:
       break;
@@ -733,13 +772,14 @@ void MnkInputDriver::OnMouseMove(rex::ui::MouseEvent& e) {
   }
   {
     std::lock_guard lock(state_mutex_);
-    if (relative_mouse_mode_) {
-      // The pointer is locked, so the absolute position no longer moves.
-      mouse_dx_ += e.dx();
-      mouse_dy_ += e.dy();
+    // With the pointer locked the absolute position no longer moves.
+    const float dx = relative_mouse_mode_ ? e.dx() : float(x - prev_mouse_x_);
+    const float dy = relative_mouse_mode_ ? e.dy() : float(y - prev_mouse_y_);
+    if (CameraOwnsMouse()) {
+      AddMouseLook(dx, dy);
     } else {
-      mouse_dx_ += float(x - prev_mouse_x_);
-      mouse_dy_ += float(y - prev_mouse_y_);
+      mouse_dx_ += dx;
+      mouse_dy_ += dy;
     }
   }
   prev_mouse_x_ = x;
