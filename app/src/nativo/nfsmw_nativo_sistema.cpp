@@ -2741,6 +2741,9 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     peticion.generacion_fetch = generacion_fetch_;
     peticion.generacion_encuadre = generacion_encuadre_;
     peticion.vegetacion_juego = vegetacion_juego_;  // nfsmw_d3d_vegetacion_juego
+#if defined(FH2_RECOMP)
+    peticion.ancho_por_venir = mips_por_venir_;
+#endif
     // Timer on 1 of every kCronometroDibujosCada draws, with the time scaled up (as in Paquete).
     // The phase comes from a counter that is not reset on each report (dibujos_medidos_ is), offset to
     // the middle of the batch: counting from 1, draws 33, 97, 161... are timed here, and the stage timer
@@ -2979,9 +2982,13 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       vegetacion_juego_ = m.vegetacion;
       if (en_atlas) {
         poner_cara(m, false);
+        // The pass opens over the slots still to be drawn. Reopening it bigger for each one (AmpliarAreaPase) lost the
+        // mips on the S23 Ultra (Turnip): black chrome with the cube's nine levels; the PC (RADV) kept them.
+        mips_por_venir_ = (caras - 1 - m.cara) * pitch;
       }
       invalidar();
       DibujarNativo();
+      mips_por_venir_ = 0;
       if (en_atlas) {
         quitar_cara();
       }
@@ -5723,6 +5730,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
   std::vector<CambioRegistro> mips_cambios_;
   std::vector<uint32_t> mips_tramo_;
   uint32_t mips_superficie_ = 0;
+  uint32_t mips_por_venir_ = 0;  // PeticionDibujo::ancho_por_venir of the draw being played back
   uint32_t mips_color_ = 0;
   int mips_activo_ = -1;
   bool mips_huella_avisada_ = false;

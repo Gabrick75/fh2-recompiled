@@ -315,6 +315,9 @@ struct PeticionDibujo {
   // kVeg* flags (nfsmw_nativo_ganchos.h) of the record the draw comes with; 0 = no verdict from the game
   // (nfsmw_d3d_vegetacion_juego).
   uint16_t vegetacion_juego = 0;
+  // How many texels to the right of this draw's scissor the next draws of the same pass will cover (the slots of the
+  // joined reflection mips, VaciarMipsReflejo). The pass opens over them too, so it never has to be reopened bigger.
+  uint32_t ancho_por_venir = 0;
 };
 
 struct EstadisticasDibujos {

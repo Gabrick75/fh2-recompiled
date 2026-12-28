@@ -4139,6 +4139,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
             std::chrono::steady_clock::now() - antes_pase).count());
       }
       cronometrar_pase_ = cambio_cronometrado;
+      ancho_por_venir_ = p.ancho_por_venir;
       const bool empezado = EmpezarPase(r, claves, pitch, clave_pase, muestras_max);
       const auto tras_pase =
           medir_cambio ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
@@ -13485,6 +13486,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       }
       VkRect2D tijera;
       bool con_tijera = TijeraDeVentana(r, escala, ancho, alto_pase, tijera);
+      if (con_tijera && ancho_por_venir_) {
+        const uint32_t mas = (uint32_t(std::ceil(float(ancho_por_venir_) * escala)) + 15) & ~15u;
+        tijera.extent.width = std::min(tijera.extent.width + mas, ancho - uint32_t(tijera.offset.x));
+      }
       for (uint32_t i = 0; i < 5 && con_tijera; ++i) {
         if (mascara_borrar & (1u << i)) {
           const VkRect2D& b = imagenes[i]->fh2_rect_borrar;
@@ -16725,6 +16730,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   // (area_justa_pase_), the whole area it could have had, and its framebuffer, to reopen it bigger.
   bool area_justa_ = false;
   bool area_justa_pase_ = false;
+  uint32_t ancho_por_venir_ = 0;  // PeticionDibujo::ancho_por_venir of the draw that opens the pass
   VkRect2D area_pase_{};
   VkExtent2D area_pase_completa_{};
   VkFramebuffer pase_framebuffer_ = VK_NULL_HANDLE;
