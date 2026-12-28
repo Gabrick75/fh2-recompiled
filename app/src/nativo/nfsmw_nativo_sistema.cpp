@@ -2864,6 +2864,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     MipReflejo& m = mips_reflejo_.back();
     m.pos_copia = mips_cambios_.size();
     m.destino = Registro(g::XE_GPU_REG_RB_COPY_DEST_BASE);
+    m.pitch_destino = Registro(g::XE_GPU_REG_RB_COPY_DEST_PITCH) & 0x3FFF;
     m.con_copia = true;
     return true;
   }
@@ -2892,12 +2893,17 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       }
     }
     const uint32_t pitch = mips_superficie_ & 0x3FFF;
-    bool juntas = caras >= 2 && caras <= 8 && pitch * caras <= 2048;
+    // The slots start at multiples of 32 texels, the tiling's macro tile (see poner_cara).
+    bool juntas = caras >= 2 && caras <= 8 && pitch * caras <= 2048 && !(pitch & 31);
     // Reordering is only safe if no link reads what a link of another face writes, and no two links write the same
     // place.
     uint32_t niveles = 0;
     for (size_t i = 0; juntas && i < mips.size(); ++i) {
       niveles = std::max(niveles, mips[i].nivel + 1);
+      if (mips[i].con_copia && mips[i].pitch_destino > pitch) {
+        juntas = false;  // Copiar would take the slot's place for a place inside the destination texture
+        break;
+      }
       for (size_t j = 0; j < mips.size(); ++j) {
         if (j != i && mips[j].con_copia &&
             ((mips[i].con_copia && mips[i].destino == mips[j].destino) ||
@@ -2935,7 +2941,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     // wipe the faces still to be resolved.
     constexpr uint32_t kRegistrosCara[] = {g::XE_GPU_REG_RB_SURFACE_INFO, g::XE_GPU_REG_PA_SC_WINDOW_OFFSET,
                                            g::XE_GPU_REG_PA_SU_SC_MODE_CNTL, g::XE_GPU_REG_PA_SC_WINDOW_SCISSOR_TL,
-                                           g::XE_GPU_REG_RB_COPY_CONTROL};
+                                           g::XE_GPU_REG_RB_COPY_CONTROL, g::XE_GPU_REG_RB_COPY_DEST_BASE};
     std::array<uint32_t, std::size(kRegistrosCara)> guardados{};
     const auto poner_cara = [&](const MipReflejo& m, bool sin_borrado) {
       for (size_t k = 0; k < std::size(kRegistrosCara); ++k) {
@@ -2948,6 +2954,16 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
       if (sin_borrado) {
         registros_[g::XE_GPU_REG_RB_COPY_CONTROL] = guardados[4] & ~(UINT32_C(1) << 8);  // color_clear_enable
       }
+      // A resolve writes at its base plus the tiled offset of its rectangle's position in the target. The game
+      // computed the base for a rectangle at 0, so the slot's offset (32x32 macro tiles along the first row) is taken
+      // off. Without this every face but the first landed 5 macro tiles per slot away: its mips were never updated
+      // and some of them overwrote other faces' levels, which with fh2_reflexo_faces made the reflections blink.
+      const auto formato = xenos::ColorFormat((registros_[g::XE_GPU_REG_RB_COPY_DEST_INFO] >> 7) & 0x3F);
+      const uint32_t bytes_log2 = formato == xenos::ColorFormat::k_16_16_16_16 ||
+                                          formato == xenos::ColorFormat::k_16_16_16_16_FLOAT
+                                      ? 3
+                                      : 2;
+      registros_[g::XE_GPU_REG_RB_COPY_DEST_BASE] = guardados[5] - (((m.cara * pitch) >> 5) << (10 + bytes_log2));
     };
     const auto quitar_cara = [&] {
       for (size_t k = 0; k < std::size(kRegistrosCara); ++k) {
@@ -5692,6 +5708,7 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
     uint16_t vegetacion = 0;
     uint32_t fuente = 0;   // the texture its PS samples (the previous level)
     uint32_t destino = 0;  // where its resolve writes
+    uint32_t pitch_destino = 0;
     uint32_t cara = 0;
     uint32_t nivel = 0;
   };
