@@ -1442,6 +1442,10 @@ constexpr uint32_t kCapacidadMonton[4] = {16384, 64, 256, 512};
 // for them, and it has to match the array in nfsmw_nativo_destinos.cpp.
 constexpr size_t kRanurasDeTrabajo = 3;
 constexpr VkDeviceSize kTamanoSubida = VkDeviceSize(64) << 20;
+// A texture with this much data goes in a buffer of its own, alive until the GPU has copied it. Without BC (Mali) a
+// 4096x4096 one with its mips is 85 MB: its draw did not fit in the upload buffer, was refused, and the texture was
+// decoded again every frame (FH2's showroom, VS n398).
+constexpr VkDeviceSize kSubidaAparte = VkDeviceSize(16) << 20;
 // Separate buffer for the shared constants, per slot. ~1,400 draws x 512 bytes = 0.7 MB per frame; if it
 // fills up, the work is submitted just as with the upload buffer.
 // FH2 writes 1408 bytes per draw (+ the UBO alignment): 4 MB held only ~2,850 draws, and the festival and the
@@ -2693,6 +2697,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       if (s.bufer != VK_NULL_HANDLE) dfn_.vkDestroyBuffer(device_, s.bufer, nullptr);
       if (s.memoria != VK_NULL_HANDLE) dfn_.vkFreeMemory(device_, s.memoria, nullptr);
     }
+    for (uint32_t i = 0; i < subidas_aparte_.size(); ++i) SoltarSubidasAparte(i);
     for (const BuferSubida& s : subidas_) {
       if (s.datos) dfn_.vkUnmapMemory(device_, s.memoria);
       if (s.bufer != VK_NULL_HANDLE) dfn_.vkDestroyBuffer(device_, s.bufer, nullptr);
@@ -6612,6 +6617,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     subida_datos_ = s.datos;
     subida_direccion_ = s.direccion;
     ranura_actual_ = uint32_t(ranura % subidas_.size());  // this slot's UBO set
+    SoltarSubidasAparte(ranura_actual_);
     subida_usado_ = 0;
 #if defined(FH2_RECOMP)
     dibujados_al_enviar_ = dibujados_;
@@ -12073,7 +12079,9 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     texturas_a_subir_.push_back(&textura);
     nfsmw::esperas::g_texturas_subidas.fetch_add(1, std::memory_order_relaxed);
     nfsmw::esperas::g_bytes_subidos.fetch_add(textura.datos.size(), std::memory_order_relaxed);
-    bytes_subida += (textura.datos.size() + 3) & ~size_t(3);
+    if (textura.datos.size() < kSubidaAparte) {  // the big ones do not go in the upload buffer (SubirTexturaAparte)
+      bytes_subida += (textura.datos.size() + 3) & ~size_t(3);
+    }
   }
 
   // --- Measurement only: new textures with the content of another (nfsmw_nativo_diag_reutilizar) ---------------
@@ -12612,6 +12620,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       cat_subida_ = 6;
       Reservar(bytes, 16, offset);  // BC: offset multiple of the block
       PublicarHuella(textura, subida_datos_ + offset, bytes);
+    } else if (textura.datos.size() >= kSubidaAparte) {
+      return SubirTexturaAparte(textura, subida);
     } else {
       cat_subida_ = 6;
       Reservar(textura.datos.size(), 16, offset);  // BC: offset multiple of the block
@@ -12650,9 +12660,62 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return true;
   }
 
+  // SubirTextura for the ones of kSubidaAparte or more: the same barrier and copy, from a buffer of its own that
+  // UsarRanura destroys when this slot comes round again, with its work finished.
+  bool SubirTexturaAparte(Textura& textura, VkCommandBuffer subida) {
+    if (textura.en_vuelo) {
+      RecogerEnlaces(true);  // a deferred copy reads the upload buffer
+    }
+    if (textura.imagen.imagen == VK_NULL_HANDLE) {
+      return false;
+    }
+    VkBuffer bufer = VK_NULL_HANDLE;
+    VkDeviceMemory memoria = VK_NULL_HANDLE;
+    uint32_t tipo = 0;
+    VkDeviceSize tamano_real = 0;
+    void* mapeado = nullptr;
+    if (!rex::ui::vulkan::util::CreateDedicatedAllocationBuffer(
+            dispositivo_, textura.datos.size(), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            rex::ui::vulkan::util::MemoryPurpose::kUpload, bufer, memoria, &tipo, &tamano_real)) {
+      Avisar(41, "sin memoria para subir una textura grande");
+      return false;
+    }
+    subidas_aparte_[ranura_actual_].push_back({bufer, memoria});
+    if (dfn_.vkMapMemory(device_, memoria, 0, VK_WHOLE_SIZE, 0, &mapeado) != VK_SUCCESS) {
+      Avisar(41, "sin memoria para subir una textura grande");
+      return false;
+    }
+    std::memcpy(mapeado, textura.datos.data(), textura.datos.size());
+    rex::ui::vulkan::util::FlushMappedMemoryRange(dispositivo_, memoria, tipo, 0, tamano_real, textura.datos.size());
+    dfn_.vkUnmapMemory(device_, memoria);
+    if (!textura.imagen.preparada) {
+      Barrera(subida, textura.imagen.imagen, textura.capas);
+      textura.imagen.preparada = true;
+    }
+    GrabarCopiaTextura(subida, textura, 0, bufer);
+    if (avisos_aparte_ < 16) {
+      ++avisos_aparte_;
+      REXLOG_INFO("[nativo] C3: textura de {}x{} subida en un bufer propio ({} MB)", textura.imagen.ancho,
+                  textura.imagen.alto, textura.datos.size() >> 20);
+    }
+    textura.subir = false;
+    std::vector<uint8_t>().swap(textura.datos);
+    ++subidas_textura_;
+    return true;
+  }
+
+  void SoltarSubidasAparte(uint32_t ranura) {
+    for (const auto& [bufer, memoria] : subidas_aparte_[ranura]) {
+      dfn_.vkDestroyBuffer(device_, bufer, nullptr);
+      dfn_.vkFreeMemory(device_, memoria, nullptr);
+    }
+    subidas_aparte_[ranura].clear();
+  }
+
   // One range per mip level (with all its layers). Factored out for SubirTextura and for the deferred
   // copies of RecogerEnlaces.
-  void GrabarCopiaTextura(VkCommandBuffer subida, const Textura& textura, VkDeviceSize offset) {
+  void GrabarCopiaTextura(VkCommandBuffer subida, const Textura& textura, VkDeviceSize offset,
+                          VkBuffer origen = VK_NULL_HANDLE) {
     std::array<VkBufferImageCopy, 16> copias{};
     for (uint32_t n = 0; n < textura.niveles; ++n) {
       VkBufferImageCopy& copia = copias[n];
@@ -12661,7 +12724,7 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       copia.imageExtent = {std::max(textura.imagen.ancho >> n, 1u), std::max(textura.imagen.alto >> n, 1u),
                            textura.fondo ? textura.fondo : 1};
     }
-    dfn_.vkCmdCopyBufferToImage(subida, subida_, textura.imagen.imagen, VK_IMAGE_LAYOUT_GENERAL,
+    dfn_.vkCmdCopyBufferToImage(subida, origen ? origen : subida_, textura.imagen.imagen, VK_IMAGE_LAYOUT_GENERAL,
                                 textura.niveles, copias.data());
   }
 
@@ -15968,6 +16031,8 @@ class DibujosVulkanImpl final : public DibujosVulkan {
   VkDeviceMemory subida_memoria_ = VK_NULL_HANDLE;
   uint32_t subida_tipo_ = UINT32_MAX;
   VkDeviceSize subida_tamano_real_ = 0;
+  std::array<std::vector<std::pair<VkBuffer, VkDeviceMemory>>, kRanurasDeTrabajo> subidas_aparte_;
+  uint32_t avisos_aparte_ = 0;
   uint8_t* subida_datos_ = nullptr;
   VkDeviceAddress subida_direccion_ = 0;
   bool spirv_13_ = false;  // Vulkan 1.1 device: the library's SPIR-V is converted to 1.3 (CrearModulo)
