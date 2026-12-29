@@ -7,6 +7,10 @@
 // rewinding. sub_82F4B828 sends it to the car's drawing, where sub_82F1E0F8 stores it, cut to 0.4, for the shaders'
 // alphaDirtAmount.y. The paint shaders then only lose some shine by it, in the places of a mask (the car's lower sides).
 //
+// With the option on, only wheels on dirt roads gather it, 50 % faster than the game's (full after 6.7 miles): asphalt
+// and grass add nothing. Each wheel has the ground under it, an index into Physics\SurfaceTypes.xml's list, 0 (asphalt)
+// in the air too.
+//
 // With the option on, what is stored is 2 plus the dirt from 0 to 1. The shaders of our library take 2 or more as the
 // order to draw mud with that same mask (AddDirt in tools/xenos/recomp/nfsmw_hlsl.cpp), and draw as before below it.
 //
@@ -51,9 +55,13 @@ REX_EXTERN(sub_82F4B828);
 
 namespace {
 
-constexpr uint32_t kCarPresentation = 0x2D94, kCarKind = 0x2DD0, kCarModel = 0x2E50, kCarDirt = 0x3C5C;
+constexpr uint32_t kCarPhysics = 0x2D90, kCarPresentation = 0x2D94, kCarKind = 0x2DD0, kCarModel = 0x2E50, kCarDirt = 0x3C5C;
 constexpr uint32_t kPlayer = 0;                  // of kCarKind
 constexpr uint32_t kMaxDirtApplied = 0x833F8980;  // GlobalCarAttribs.xml's MaxDirtApplied, 0.4 without one
+
+constexpr uint32_t kPhysicsTable = 0x82003CFC;   // the full physics', the one with these wheels
+constexpr uint32_t kWheelGround = 0x10B1, kWheelSize = 0x410;
+constexpr float kDirtRoadRate = 1.5f;
 
 uint32_t LoadU32(const uint8_t* p) {
   uint32_t bits;
@@ -77,6 +85,29 @@ bool Native() {
 bool Enabled() {
   static const bool enabled = REXCVAR_GET(fh2_sujeira) && Native();
   return enabled;
+}
+
+// Of SurfaceTypes.xml's list: Dirt, Gravel, Sand, Quicksand, GravelBits, Dirt2, Dirt3 and RallyGravel.
+bool IsDirtRoad(uint8_t ground) {
+  switch (ground) {
+    case 1: case 23: case 24: case 27: case 55: case 69: case 70: case 71:
+      return true;
+    default:
+      return false;
+  }
+}
+
+// How fast a car gathers dirt, 1 being the game's own rate: by the wheels on dirt roads.
+float DirtRate(const uint8_t* base, uint32_t car) {
+  const uint32_t physics = LoadU32(base + car + kCarPhysics);
+  if (!physics || LoadU32(base + physics) != kPhysicsTable) {
+    return 0.0f;
+  }
+  int wheels = 0;
+  for (uint32_t i = 0; i < 4; ++i) {
+    wheels += IsDirtRoad(base[physics + kWheelGround + i * kWheelSize]);
+  }
+  return kDirtRoadRate * float(wheels) / 4.0f;
 }
 
 // The player's dirt by car model. Only the game's simulation thread comes here.
@@ -170,11 +201,19 @@ void Show(PPCContext& ctx, uint8_t* base, uint32_t car, float dirt) {
 REX_HOOK_RAW(sub_825357F8) {
   static Garage garage;
   const uint32_t car = ctx.r3.u32;
+  uint8_t* dirt = base + car + kCarDirt;
+  const float before = LoadF32(dirt);
   __imp__sub_825357F8(ctx, base);
-  if (!Enabled() || LoadU32(base + car + kCarKind) != kPlayer) {
+  if (!Enabled()) {
     return;
   }
-  uint8_t* dirt = base + car + kCarDirt;
+  // What the game added (or took, rewinding), by the ground.
+  if (const float after = LoadF32(dirt); after != before) {
+    StoreF32(dirt, std::clamp(before + (after - before) * DirtRate(base, car), 0.0f, 1.0f));
+  }
+  if (LoadU32(base + car + kCarKind) != kPlayer) {
+    return;
+  }
   if (const double test = REXCVAR_GET(fh2_sujeira_teste); test >= 0) {
     Show(ctx, base, car, float(test));
     return;
