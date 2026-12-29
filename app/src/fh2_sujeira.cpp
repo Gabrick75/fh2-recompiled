@@ -7,8 +7,9 @@
 // rewinding. sub_82F4B828 sends it to the car's drawing, where sub_82F1E0F8 stores it, cut to 0.4, for the shaders'
 // alphaDirtAmount.y. The paint shaders then only lose some shine by it, in the places of a mask (the car's lower sides).
 //
-// With the option on, only wheels on dirt roads gather it, 50 % faster than the game's (full after 6.7 miles): asphalt
-// and grass add nothing. Each wheel has the ground under it, an index into Physics\SurfaceTypes.xml's list, 0 (asphalt)
+// With the option on it is added here instead, while the wheels throw dust up: on dirt roads, by how fast each one goes
+// over the ground or spins on it, 3 times the game's rate (full after 3.3 miles, sooner with wheelspin), at any speed.
+// Asphalt and grass add nothing. Each wheel has the ground under it, an index into Physics\SurfaceTypes.xml's list, 0 (asphalt)
 // in the air too.
 //
 // With the option on, what is stored is 2 plus the dirt from 0 to 1. The shaders of our library take 2 or more as the
@@ -61,7 +62,12 @@ constexpr uint32_t kMaxDirtApplied = 0x833F8980;  // GlobalCarAttribs.xml's MaxD
 
 constexpr uint32_t kPhysicsTable = 0x82003CFC;   // the full physics', the one with these wheels
 constexpr uint32_t kWheelGround = 0x10B1, kWheelSize = 0x410;
-constexpr float kDirtRoadRate = 1.5f;
+constexpr uint32_t kPhysicsSpeed = 0xC38;  // m/s
+constexpr uint32_t kWheelSpin = 0xF6C;     // rad/s, first wheel
+constexpr uint32_t kDirtMiles = 0x833F8978;  // GlobalCarAttribs.xml's DistanceForFullDirtInMiles, 10
+constexpr float kDirtRoadRate = 3.0f;
+constexpr float kWheelRadius = 0.33f;  // m, near enough for every car
+constexpr float kDustSpeed = 3.0f, kMostSpin = 60.0f;  // m/s: no dust below the first
 
 uint32_t LoadU32(const uint8_t* p) {
   uint32_t bits;
@@ -97,17 +103,26 @@ bool IsDirtRoad(uint8_t ground) {
   }
 }
 
-// How fast a car gathers dirt, 1 being the game's own rate: by the wheels on dirt roads.
-float DirtRate(const uint8_t* base, uint32_t car) {
+// The dirt a car gathers in some seconds, from the dust its wheels throw up.
+float DirtFromDust(const uint8_t* base, uint32_t car, float seconds) {
   const uint32_t physics = LoadU32(base + car + kCarPhysics);
   if (!physics || LoadU32(base + physics) != kPhysicsTable) {
     return 0.0f;
   }
-  int wheels = 0;
+  const float speed = std::fabs(LoadF32(base + physics + kPhysicsSpeed));
+  float metres = 0.0f;
   for (uint32_t i = 0; i < 4; ++i) {
-    wheels += IsDirtRoad(base[physics + kWheelGround + i * kWheelSize]);
+    if (!IsDirtRoad(base[physics + kWheelGround + i * kWheelSize])) {
+      continue;
+    }
+    const float spin = std::fabs(LoadF32(base + physics + kWheelSpin + i * kWheelSize)) * kWheelRadius;
+    const float dust = std::max(speed, std::min(spin, kMostSpin));
+    if (dust > kDustSpeed) {  // false for a NaN too
+      metres += dust * seconds / 4.0f;
+    }
   }
-  return kDirtRoadRate * float(wheels) / 4.0f;
+  const float miles = LoadF32(base + kDirtMiles);
+  return kDirtRoadRate * metres / (1609.34f * (miles > 0 ? miles : 10.0f));
 }
 
 // The player's dirt by car model. Only the game's simulation thread comes here.
@@ -202,15 +217,14 @@ REX_HOOK_RAW(sub_825357F8) {
   static Garage garage;
   const uint32_t car = ctx.r3.u32;
   uint8_t* dirt = base + car + kCarDirt;
-  const float before = LoadF32(dirt);
+  const float before = LoadF32(dirt), seconds = float(ctx.f1.f64);
   __imp__sub_825357F8(ctx, base);
   if (!Enabled()) {
     return;
   }
-  // What the game added (or took, rewinding), by the ground.
-  if (const float after = LoadF32(dirt); after != before) {
-    StoreF32(dirt, std::clamp(before + (after - before) * DirtRate(base, car), 0.0f, 1.0f));
-  }
+  // In place of what the game added, or took while rewinding.
+  const float gathered = std::clamp(before + DirtFromDust(base, car, seconds), 0.0f, 1.0f);
+  StoreF32(dirt, std::isfinite(gathered) ? gathered : before);
   if (LoadU32(base + car + kCarKind) != kPlayer) {
     return;
   }
@@ -226,6 +240,12 @@ REX_HOOK_RAW(sub_825357F8) {
     REXLOG_INFO("[dirt] car {}: {:.3f} given back", model, kept);
   } else if (now != kept) {
     garage.Set(model, now);
+    // The game shows it only above 20 mph; the wheels can spin below.
+    static float shown = 0.0f;
+    if (std::fabs(now - shown) >= 0.002f) {
+      shown = now;
+      Show(ctx, base, car, now);
+    }
   }
 }
 
