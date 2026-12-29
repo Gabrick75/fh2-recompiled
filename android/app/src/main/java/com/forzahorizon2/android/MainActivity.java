@@ -808,7 +808,7 @@ public final class MainActivity extends AppCompatActivity {
                 rendererNote,
                 rendererOptions,
                 ui.header(tr(R.string.world_detail)),
-                withColorProfile(ui.group(
+                ui.group(
                         worldFactorRow(GameOptions.WORLD_GRASS, tr(R.string.world_grass),
                                 tr(R.string.world_grass_description)),
                         ui.toggleRow(tr(R.string.foliage_coverage), tr(R.string.foliage_coverage_description),
@@ -823,13 +823,19 @@ public final class MainActivity extends AppCompatActivity {
                         worldFactorRow(GameOptions.WORLD_CROWD, tr(R.string.world_crowd),
                                 tr(R.string.world_crowd_description)),
                         worldFactorRow(GameOptions.WORLD_TRAFFIC, tr(R.string.world_traffic),
-                                tr(R.string.world_traffic_description)))),
+                                tr(R.string.world_traffic_description)),
+                        ui.toggleRow(tr(R.string.full_blur), tr(R.string.full_blur_description),
+                                GameOptions.flag(this, GameOptions.FULL_BLUR),
+                                v -> GameOptions.flag(this, GameOptions.FULL_BLUR, v))),
                 ui.footer(tr(R.string.world_detail_footer)),
+                ui.header(tr(R.string.picture_colors)),
+                colorProfileGroup(),
                 restoreDefaultsGroup());
     }
 
-    /** The color profile, the custom one's sliders (only shown with it) and the full motion blur, at the group's end. */
-    private LinearLayout withColorProfile(LinearLayout group) {
+    /** The color profile and the custom one's sliders, only shown with it. */
+    private LinearLayout colorProfileGroup() {
+        LinearLayout group = ui.group();
         LinearLayout[] sliders = {
                 colorRow(GameOptions.COLOR_BRIGHTNESS, tr(R.string.color_brightness), true),
                 colorRow(GameOptions.COLOR_CONTRAST, tr(R.string.color_contrast), false),
@@ -852,8 +858,6 @@ public final class MainActivity extends AppCompatActivity {
                     show.run();
                 }));
         for (LinearLayout row : sliders) group.addView(row);
-        group.addView(ui.toggleRow(tr(R.string.full_blur), tr(R.string.full_blur_description),
-                GameOptions.flag(this, GameOptions.FULL_BLUR), v -> GameOptions.flag(this, GameOptions.FULL_BLUR, v)));
         show.run();
         return group;
     }

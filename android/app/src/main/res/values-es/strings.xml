@@ -357,6 +357,7 @@
     <string name="world_crowd_description">Cuántas personas aparecen y hasta qué distancia. Es lo que más pesa en el festival. Desactivada: sin multitud.</string>
     <string name="world_traffic">Tráfico</string>
     <string name="world_traffic_description">Cuántos coches circulan por las carreteras, los que no se pueden retar a una carrera. El juego admite 14 a la vez: desde 2x las carreteras con más tráfico ya llegan a eso, y por encima reaparecen antes. 8x y 16x también los mantienen más cerca de ti, para carreteras más llenas, y solo 16x pone coches en las carreteras que el juego deja vacías, como alrededor del festival. Desactivado: carreteras vacías.</string>
+    <string name="picture_colors">Colores de la imagen</string>
     <string name="color_profile">Perfil de color</string>
     <string name="color_profile_description">Cambia los colores de toda la imagen, menús incluidos. Original es el del juego. Personalizado abre los ajustes de abajo. Solo en el renderizador nativo, desde la próxima vez que se abra el juego.</string>
     <string name="color_original">Original</string>

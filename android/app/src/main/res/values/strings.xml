@@ -359,6 +359,7 @@
     <string name="world_crowd_description">How many people there are and how far away they are drawn. It weighs the most at the festival. Off: no crowd.</string>
     <string name="world_traffic">Traffic</string>
     <string name="world_traffic_description">How many cars drive around on the roads, the ones that cannot be raced. The game has room for 14 at a time: from 2x busy roads already reach it, and above that they come back sooner. 8x and 16x also keep them closer to you, for fuller roads, and only 16x puts cars on the roads the game leaves empty, as around the festival. Off: empty roads.</string>
+    <string name="picture_colors">Picture colors</string>
     <string name="color_profile">Color profile</string>
     <string name="color_profile_description">Changes the colors of the whole picture, menus included. Original is the game\'s own. Custom opens the settings below. Only in the native renderer, from the next time the game starts.</string>
     <string name="color_original">Original</string>
