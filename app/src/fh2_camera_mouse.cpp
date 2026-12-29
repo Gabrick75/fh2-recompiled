@@ -68,6 +68,17 @@ void StoreF32(uint8_t* base, uint32_t address, float value) {
   __builtin_memcpy(base + address, &bits, sizeof(bits));
 }
 
+constexpr uint32_t kCockpitVtable = 0x8209B4F4;  // Camera::CCamCockpit
+constexpr uint32_t kDriverVtable = 0x8209B5F4;   // Camera::CCamDriver
+
+std::atomic<bool> g_inside_car{false};  // the last driving camera updated is one of the two inside the car
+
+// The camera of a look state, for every camera but the chase one (which has no vtable there).
+bool InsideCar(const uint8_t* base, uint32_t state) {
+  const uint32_t vtable = LoadU32(base, state - 0x114);
+  return vtable == kCockpitVtable || vtable == kDriverVtable;
+}
+
 // The cameras run on one guest thread; only the last write below is read elsewhere.
 bool g_active = false;  // the mouse has the camera
 float g_yaw = 0.0f;
@@ -95,9 +106,15 @@ void RunTest() {
 
 }  // namespace
 
+// For the full motion blur (fh2_nativo_desfoque_total, nfsmw_nativo_destinos.cpp), read by the renderer's thread.
+bool Fh2CameraInsideCar() {
+  return g_inside_car.load(std::memory_order_relaxed);
+}
+
 // The stick's read: r3 = look state.
 REX_HOOK_RAW(sub_829C0850) {
   const uint32_t state = ctx.r3.u32;
+  g_inside_car.store(InsideCar(base, state), std::memory_order_relaxed);
   if (state == g_written_state) {
     StoreF32(base, state + 0x14, g_game_angle);  // the game compares with what it wrote itself
     g_written_state = 0;
@@ -134,14 +151,11 @@ REX_HOOK_RAW(sub_829C0850) {
 // and bumper ones do not: looking back they showed the car hollow and without its roof (PC, 2026-12-28), so past 110
 // degrees they keep the game's own views from outside.
 REX_HOOK_RAW(sub_829BE430) {
-  constexpr uint32_t kCockpitVtable = 0x8209B4F4;  // Camera::CCamCockpit
-  constexpr uint32_t kDriverVtable = 0x8209B5F4;   // Camera::CCamDriver
   constexpr float kOutsideLimit = 110.0f * kPi / 180.0f;
   const uint32_t state = ctx.r3.u32;
   bool free = g_active && state == g_written_state && base[state] != 0;
   if (free && std::fabs(g_yaw) > kOutsideLimit) {
-    const uint32_t vtable = LoadU32(base, state - 0x114);
-    free = vtable == kCockpitVtable || vtable == kDriverVtable;
+    free = InsideCar(base, state);
   }
   if (!free) {
     __imp__sub_829BE430(ctx, base);

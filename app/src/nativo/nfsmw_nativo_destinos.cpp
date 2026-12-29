@@ -795,7 +795,9 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_prof_orden_inverso, false, "FH2",
                     "Debug: depth resolves read as 8_8_8_8 with the word's bytes reversed");
 REXCVAR_DEFINE_BOOL(fh2_nativo_desfoque_total, false, "FH2",
                     "Motion blur on the car too, not only on the world: depth resolves read as 8_8_8_8 carry stencil 0, "
-                    "the mark the velocity pass tells them apart by");
+                    "the mark the velocity pass tells them apart by. Not with the cameras inside the car, where the "
+                    "dashboard and the mirror could not be read");
+bool Fh2CameraInsideCar();  // fh2_camera_mouse.cpp
 REXCVAR_DEFINE_STRING(fh2_nativo_foto_empaquetada, "", "FH2",
                       "Debug (with nfsmw_nativo_diag_resueltas): hex address of a depth resolve whose 8_8_8_8 view "
                       "covers the mosaic");
@@ -6757,7 +6759,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       int32_t origen[2], destino[2], tamano[2];
       uint32_t flotante;
     } constantes{{x0, y0}, {int32_t(dx), int32_t(dy)}, {int32_t(w), int32_t(h)},
-                    (flotante ? 1u : 0u) | (REXCVAR_GET(fh2_nativo_desfoque_total) ? 2u : 0u) |
+                    (flotante ? 1u : 0u) | (REXCVAR_GET(fh2_nativo_desfoque_total) && !::Fh2CameraInsideCar() ? 2u : 0u) |
                         (REXCVAR_GET(fh2_nativo_prof_orden_inverso) ? 4u : 0u) |
                         (REXCVAR_GET(fh2_nativo_prof_constante) ? 8u : 0u)};
     dfn_.vkCmdPushConstants(comandos_trabajo_, fh2_prof_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
