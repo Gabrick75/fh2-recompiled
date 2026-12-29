@@ -9,7 +9,7 @@
 //
 // With the option on it is added here instead, while the wheels throw dust up: on dirt roads, by how fast each one goes
 // over the ground or spins on it, 3 times the game's rate (full after 3.3 miles, sooner with wheelspin), at any speed.
-// Asphalt and grass add nothing. Each wheel has the ground under it, an index into Physics\SurfaceTypes.xml's list, 0 (asphalt)
+// Grass adds half of that and asphalt nothing. Each wheel has the ground under it, an index into Physics\SurfaceTypes.xml's list, 0 (asphalt)
 // in the air too.
 //
 // With the option on, what is stored is 2 plus the dirt from 0 to 1. The shaders of our library take 2 or more as the
@@ -65,7 +65,6 @@ constexpr uint32_t kWheelGround = 0x10B1, kWheelSize = 0x410;
 constexpr uint32_t kPhysicsSpeed = 0xC38;  // m/s
 constexpr uint32_t kWheelSpin = 0xF6C;     // rad/s, first wheel
 constexpr uint32_t kDirtMiles = 0x833F8978;  // GlobalCarAttribs.xml's DistanceForFullDirtInMiles, 10
-constexpr float kDirtRoadRate = 3.0f;
 constexpr float kWheelRadius = 0.33f;  // m, near enough for every car
 constexpr float kDustSpeed = 3.0f, kMostSpin = 60.0f;  // m/s: no dust below the first
 
@@ -93,13 +92,15 @@ bool Enabled() {
   return enabled;
 }
 
-// Of SurfaceTypes.xml's list: Dirt, Gravel, Sand, Quicksand, GravelBits, Dirt2, Dirt3 and RallyGravel.
-bool IsDirtRoad(uint8_t ground) {
+// How much dirt each of SurfaceTypes.xml's grounds gives, times the game's rate.
+float GroundRate(uint8_t ground) {
   switch (ground) {
     case 1: case 23: case 24: case 27: case 55: case 69: case 70: case 71:
-      return true;
+      return 3.0f;  // Dirt, Gravel, Sand, Quicksand, GravelBits, Dirt2, Dirt3 and RallyGravel
+    case 2: case 25: case 68:
+      return 1.5f;  // Grass, SlowGrass and RallyGrass
     default:
-      return false;
+      return 0.0f;
   }
 }
 
@@ -112,17 +113,18 @@ float DirtFromDust(const uint8_t* base, uint32_t car, float seconds) {
   const float speed = std::fabs(LoadF32(base + physics + kPhysicsSpeed));
   float metres = 0.0f;
   for (uint32_t i = 0; i < 4; ++i) {
-    if (!IsDirtRoad(base[physics + kWheelGround + i * kWheelSize])) {
+    const float rate = GroundRate(base[physics + kWheelGround + i * kWheelSize]);
+    if (rate == 0) {
       continue;
     }
     const float spin = std::fabs(LoadF32(base + physics + kWheelSpin + i * kWheelSize)) * kWheelRadius;
     const float dust = std::max(speed, std::min(spin, kMostSpin));
     if (dust > kDustSpeed) {  // false for a NaN too
-      metres += dust * seconds / 4.0f;
+      metres += rate * dust * seconds / 4.0f;
     }
   }
   const float miles = LoadF32(base + kDirtMiles);
-  return kDirtRoadRate * metres / (1609.34f * (miles > 0 ? miles : 10.0f));
+  return metres / (1609.34f * (miles > 0 ? miles : 10.0f));
 }
 
 // The player's dirt by car model. Only the game's simulation thread comes here.

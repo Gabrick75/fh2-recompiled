@@ -373,7 +373,7 @@
     <string name="color_gamma">Gamma</string>
     <string name="color_vignette">Viñeta (esquinas oscuras)</string>
     <string name="car_dirt">Suciedad en el coche</string>
-    <string name="car_dirt_description">El coche acumula barro en los caminos de tierra, no en el asfalto, y sigue sucio entre carreras y partidas; la versión de Xbox 360 nunca lo mostraba.</string>
+    <string name="car_dirt_description">El coche acumula barro en los caminos de tierra y, más despacio, en la hierba, no en el asfalto, y sigue sucio entre carreras y partidas; la versión de Xbox 360 nunca lo mostraba.</string>
     <string name="car_dirt_footer">Para lavar los coches, desactívalo, juega y actívalo de nuevo. Necesita el renderizador nativo y la biblioteca de shaders actual.</string>
     <string name="full_blur">Desenfoque de movimiento total</string>
     <string name="full_blur_description">El coche también se desenfoca al acelerar, no solo la carretera y el paisaje como en la Xbox 360. La cámara interior queda como estaba. Queda desactivado con el motor FH2 de generación de fotogramas. Solo en el renderizador nativo, desde la próxima vez que se abra el juego.</string>

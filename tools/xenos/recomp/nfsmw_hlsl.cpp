@@ -115,8 +115,10 @@ float fh2MaskSeam(float2 uv, inout float mask)
 	return seam;
 }
 )";
-// The output is the square root of the light. The mud takes the sun's colour and the light already on the car, so it is
-// dark at night, and the mask's texture is four times wider than tall on the car.
+// The output is the square root of the light. The mud takes the light already on the car and the sun as the paint gets it,
+// by TEXCOORD2.w and the shadow mask (fh2Shade), or it would shine in tunnels. Without the sun it takes some of the light
+// around, TEXCOORD5, or a black car's mud would not be seen in the shade. The mask's texture is four times wider than
+// tall on the car.
 // The mask alone leaves the bonnet and most of the doors clean. Its vertical coordinate is the height on the car, 0.25 at
 // the roof, 0.5 at the bonnet, 0.75 at the sills, and TEXCOORD1 the surface's direction in the world: below the roof,
 // what looks up gets a layer, and what looks to the side gets one that grows downwards.
@@ -132,7 +134,7 @@ constexpr const char* kDirtLayer = R"(
 			* lerp(0.55 + 0.9 * fh2Noise(fh2P * 9.0), 1.0, fh2Seam);
 		float fh2Cover = saturate(fh2DirtMask * 1.35 + 0.12 + fh2Body) * saturate(alphaDirtAmount.y - 2.0);
 		float fh2Dirt = saturate(fh2Cover * (0.35 + 1.3 * fh2N)) * 0.94;
-		float3 fh2Mud = float3(0.40, 0.30, 0.19) * (0.75 + 0.5 * fh2N) * (FH2_SUN * 0.17 + fh2Luma * 0.75);
+		float3 fh2Mud = float3(0.40, 0.30, 0.19) * (0.75 + 0.5 * fh2N) * (lerp(FH2_AMBIENT * 0.25, FH2_SUN * 0.17, fh2Shade) + fh2Luma * 0.75);
 		oC0.xyz = sqrt(lerp(fh2Lin, fh2Mud, fh2Dirt));
 	}
 	)";
@@ -146,6 +148,17 @@ bool AddDirt(std::string& hlsl) {
     return false;
   }
   std::string body = hlsl.substr(main);
+  // "<indent>r6.xyzw = (tfetch2D(ShadowMaskSamp_...).zwyx;": the shadow is the texture's x.
+  bool shadow = false;
+  if (const size_t mask = body.find(" = (tfetch2D(ShadowMaskSamp_"); mask != std::string::npos) {
+    const size_t mask_end = body.find('\n', mask), dot = body.rfind('.', mask), name = body.rfind('\t', mask) + 1;
+    const size_t swizzle = body.rfind('.', mask_end) + 1, x = body.find('x', swizzle);
+    if (x < mask_end && dot > name && dot + 1 + x - swizzle < mask) {
+      body.insert(mask_end + 1, "\tfh2Shade = saturate(iTexCoord2.w) * saturate(" + body.substr(name, dot - name) + "." +
+                                    body[dot + 1 + x - swizzle] + ");\n");
+      shadow = true;
+    }
+  }
   const size_t fetch = body.find(kFetch), open = body.find('{'), end = body.rfind(kEnd);
   if (fetch == std::string::npos || open == std::string::npos || end == std::string::npos) {
     return false;
@@ -161,7 +174,7 @@ bool AddDirt(std::string& hlsl) {
                             "[branch] if (alphaDirtAmount.y >= 2.0) { fh2Seam = fh2MaskSeam(fh2DirtUv, fh2DirtMask); " + target +
                             " = fh2DirtMask; }\n");
   body.insert(line, indent + "fh2DirtUv = " + coordinates + ";\n");
-  body.insert(open + 1, "\n\tfloat fh2DirtMask = 0.0, fh2Seam = 0.0;\n\tfloat2 fh2DirtUv = 0.0;");
+  body.insert(open + 1, "\n\tfloat fh2DirtMask = 0.0, fh2Seam = 0.0, fh2Shade = 0.0;\n\tfloat2 fh2DirtUv = 0.0;");
   for (size_t at = open; (at = body.find(kAmount, at)) != std::string::npos;) {
     if (body.compare(at + kAmount.size(), 5, " >= 2") == 0 || body.compare(at + kAmount.size(), 6, " - 2.0") == 0) {
       at += kAmount.size();  // the layer's own
@@ -171,8 +184,11 @@ bool AddDirt(std::string& hlsl) {
     body.replace(at, kAmount.size(), level);
     at += level.size();
   }
-  const bool sun = hlsl.find("#define shDirectionalColour ") != std::string::npos;
-  hlsl = hlsl.substr(0, main) + "#define FH2_SUN " + (sun ? "shDirectionalColour.xyz" : "fh2Luma") + kDirtFunctions + body;
+  const bool sun = shadow && hlsl.find("#define shDirectionalColour ") != std::string::npos;
+  // Three of them have a direction in TEXCOORD5 instead.
+  const bool ambient = hlsl.find("float4 r5 = iTexCoord5;", main) == std::string::npos;
+  hlsl = hlsl.substr(0, main) + "#define FH2_SUN " + (sun ? "shDirectionalColour.xyz" : "0.0") + "\n#define FH2_AMBIENT " +
+         (ambient ? "max(iTexCoord5.xyz, 0.0)" : "fh2Luma") + kDirtFunctions + body;
   return true;
 }
 #endif
