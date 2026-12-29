@@ -76,6 +76,35 @@ final class GameOptions {
     // fh2_nativo_msaa_a2c (native, with MSAA): foliage with real alpha to coverage, soft but grainy ("flour") on
     // phones; off by default (the alpha test)
     static final String FOLIAGE_COVERAGE = "foliage_coverage";
+    // nfsmw_posproceso (native): a color profile on the output pass, "apagado" = the game's own colors. "personalizado"
+    // takes the COLOR_* values below, which are the cvars' allowed ones as they are written there.
+    static final String COLOR_PROFILE = "color_profile";
+    static final String[] COLOR_PROFILES = {"apagado", "vivo", "calido", "frio", "cine", "personalizado"};
+    static final String COLOR_CUSTOM = "personalizado";
+    static final String COLOR_BRIGHTNESS = "color_brightness";
+    static final String COLOR_CONTRAST = "color_contrast";
+    static final String COLOR_SATURATION = "color_saturation";
+    static final String COLOR_TEMPERATURE = "color_temperature";
+    static final String COLOR_GAMMA = "color_gamma";
+    static final String COLOR_VIGNETTE = "color_vignette";
+    static final String FULL_BLUR = "full_blur";  // fh2_nativo_desfoque_total (native): the car blurs too, off by default
+
+    /** The positions of a custom color slider. */
+    static String[] colorValues(String key) {
+        switch (key) {
+            case COLOR_BRIGHTNESS:
+                return new String[] {"-0.20", "-0.15", "-0.10", "-0.05", "0.00", "+0.05", "+0.10", "+0.15", "+0.20"};
+            case COLOR_CONTRAST: return new String[] {"0.70", "0.80", "0.90", "1.00", "1.10", "1.20", "1.30", "1.40"};
+            case COLOR_SATURATION:
+                return new String[] {"0.00", "0.25", "0.50", "0.75", "1.00", "1.10", "1.20", "1.35", "1.50", "2.00"};
+            case COLOR_TEMPERATURE:
+                return new String[] {"-1.00", "-0.75", "-0.50", "-0.25", "0.00", "+0.25", "+0.50", "+0.75", "+1.00"};
+            case COLOR_GAMMA: return new String[] {"0.70", "0.80", "0.90", "1.00", "1.10", "1.20", "1.30"};
+            case COLOR_VIGNETTE: return new String[] {"0.00", "0.20", "0.30", "0.40", "0.55", "0.70", "1.00"};
+            default: throw new IllegalArgumentException(key);
+        }
+    }
+
     static final float[] WORLD_FACTORS = {0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f};
     // All but objects also go down to off (0): grass and crowd skip their draws and shadows have no shadow map in the
     // native renderer, reflections lose the live cubemap in both. Objects off would take the world away.
@@ -186,6 +215,13 @@ final class GameOptions {
             case WORLD_SHADOWS:
             case WORLD_CROWD:
             case WORLD_TRAFFIC: return "1";  // the Xbox 360's
+            case COLOR_PROFILE: return "apagado";
+            case COLOR_BRIGHTNESS:
+            case COLOR_TEMPERATURE:
+            case COLOR_VIGNETTE: return "0.00";
+            case COLOR_CONTRAST:
+            case COLOR_SATURATION:
+            case COLOR_GAMMA: return "1.00";
             case DRIVER: return "";
             case VOLUME: return "100";
             case VIBRATION_PHONE: return "true";
@@ -251,7 +287,9 @@ final class GameOptions {
     // hidden ones too, but the imported GPU driver.
     private static final String[] RESTORABLE = {RENDERER, RENDER_SCALE, FPS, ANTI_ALIASING, MSAA_SAMPLES, FXAA_QUALITY,
             SCALING, SHARPNESS, FSR_MODE, ANISOTROPIC, SHADOWS, SHADOW_DISTANCE, CAR_REFLECTIONS, SHADOW_MAP_SCALE,
-            WORLD_GRASS, WORLD_OBJECTS, WORLD_REFLECTIONS, WORLD_SHADOWS, WORLD_CROWD, WORLD_TRAFFIC, FOLIAGE_COVERAGE, ONE_PASS, RESOLVE_SHORTCUT, ASYNC_SHADERS, LAZY_COMPOSITE, STEP_PACING, PIN_THREADS, JOGO_RAPIDO, PRESENT_THREAD, FRAME_GEN, FRAME_GEN_ENGINE, PERFORMANCE_HINTS,
+            WORLD_GRASS, WORLD_OBJECTS, WORLD_REFLECTIONS, WORLD_SHADOWS, WORLD_CROWD, WORLD_TRAFFIC, FOLIAGE_COVERAGE,
+            COLOR_PROFILE, COLOR_BRIGHTNESS, COLOR_CONTRAST, COLOR_SATURATION, COLOR_TEMPERATURE, COLOR_GAMMA,
+            COLOR_VIGNETTE, ONE_PASS, RESOLVE_SHORTCUT, ASYNC_SHADERS, LAZY_COMPOSITE, STEP_PACING, PIN_THREADS, JOGO_RAPIDO, PRESENT_THREAD, FRAME_GEN, FRAME_GEN_ENGINE, PERFORMANCE_HINTS,
             VERTEX_CACHE, INDEX_CACHE, VERTEX_NO_WAIT, EXACT_TARGETS, REFLECTION_MIPS, TIGHT_AREA, REFLECTION_STAGGER, TURBO};
 
     /** The Graphics and Performance options back to their defaults (defaultOf, flag): the stored values go. */
@@ -684,6 +722,19 @@ final class GameOptions {
             args.add("--fh2_nativo_area_justa=" + flag(context, TIGHT_AREA));
             // Only does something with MSAA: soft but grainy foliage edges instead of the alpha test's hard cut.
             args.add("--fh2_nativo_msaa_a2c=" + flag(context, FOLIAGE_COVERAGE));
+            // The FH2 frame generation engine tells the car from the world by the mark this takes away.
+            args.add("--fh2_nativo_desfoque_total=" + (flag(context, FULL_BLUR) &&
+                    !(flag(context, FRAME_GEN) && "fh2".equals(get(context, FRAME_GEN_ENGINE)))));
+            String profile = get(context, COLOR_PROFILE);
+            args.add("--nfsmw_posproceso=" + profile);
+            if (COLOR_CUSTOM.equals(profile)) {
+                args.add("--nfsmw_posproceso_brillo=" + get(context, COLOR_BRIGHTNESS));
+                args.add("--nfsmw_posproceso_contraste=" + get(context, COLOR_CONTRAST));
+                args.add("--nfsmw_posproceso_saturacion=" + get(context, COLOR_SATURATION));
+                args.add("--nfsmw_posproceso_temperatura=" + get(context, COLOR_TEMPERATURE));
+                args.add("--nfsmw_posproceso_gamma=" + get(context, COLOR_GAMMA));
+                args.add("--nfsmw_posproceso_vineta=" + get(context, COLOR_VIGNETTE));
+            }
         }
         switch (get(context, ANTI_ALIASING)) {
             case "off":

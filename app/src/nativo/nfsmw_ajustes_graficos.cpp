@@ -347,13 +347,14 @@ Posproceso LeerPosproceso() {
     Posproceso valores;
   };
   // The GoldenEye-Recomp ones (ge_postfx.cpp): brightness, contrast, saturation, vibrance, temperature,
-  // gamma, tint (red, green, blue and strength), vignette and scanlines.
+  // gamma, tint (red, green, blue and strength), vignette and scanlines. cine, frio and calido are softer than there:
+  // they took 15 to 40 % of the light out of FH2, HUD included.
   static const Preajuste kPreajustes[] = {
-      {"cine", {true, -0.04f, 1.15f, 1.05f, 0.15f, -0.10f, 1.0f, 1.0f, 0.95f, 0.85f, 0.12f, 0.40f, 0.0f}},
+      {"cine", {true, 0.0f, 1.12f, 1.05f, 0.15f, -0.10f, 1.05f, 1.0f, 0.95f, 0.85f, 0.10f, 0.12f, 0.0f}},
       {"sepia", {true, -0.02f, 1.05f, 0.20f, 0.0f, 0.25f, 1.0f, 1.0f, 0.82f, 0.55f, 0.50f, 0.30f, 0.0f}},
       {"noir", {true, -0.03f, 1.35f, 0.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.55f, 0.0f}},
-      {"frio", {true, 0.0f, 1.05f, 1.0f, 0.10f, -0.55f, 1.0f, 0.70f, 0.85f, 1.0f, 0.15f, 0.18f, 0.0f}},
-      {"calido", {true, 0.02f, 1.05f, 1.05f, 0.15f, 0.55f, 1.0f, 1.0f, 0.85f, 0.60f, 0.12f, 0.18f, 0.0f}},
+      {"frio", {true, 0.02f, 1.05f, 1.05f, 0.15f, -0.35f, 1.0f, 0.70f, 0.85f, 1.0f, 0.06f, 0.0f, 0.0f}},
+      {"calido", {true, 0.03f, 1.05f, 1.05f, 0.20f, 0.35f, 1.0f, 1.0f, 0.85f, 0.60f, 0.05f, 0.0f, 0.0f}},
       {"vivo", {true, 0.0f, 1.10f, 1.20f, 0.50f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f}},
       {"matrix", {true, -0.03f, 1.10f, 0.85f, 0.20f, 0.0f, 1.0f, 0.55f, 1.0f, 0.60f, 0.30f, 0.30f, 0.25f}},
       {"crt", {true, -0.02f, 1.05f, 1.10f, 0.10f, 0.0f, 1.0f, 0.90f, 1.0f, 0.90f, 0.10f, 0.20f, 0.50f}},
