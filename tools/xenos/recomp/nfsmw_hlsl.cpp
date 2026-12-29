@@ -81,6 +81,11 @@ bool FirmaValida(uint32_t flags_be) {
 // alphaDirtAmount.y, but on the Xbox 360 they barely show it. With 2 or more in it (2 + dirt from 0 to 1) they get a
 // layer of mud here, over the finished colour; below 2 they draw as before. The renderer knows a library with the
 // layer by fh2Hash's 0.1031 (kFh2MarcaBarro in nfsmw_nativo_shaders.cpp). Returns whether the shader is one of them.
+// Some cars join their two sides in a narrow band down the middle of the bumpers, where the coordinates run through half
+// the texture: mask and noise become stripes there. The band is known by coordinates that change far more in one
+// direction of the screen than in the other, and gets one even value for its height on the car, without noise:
+// between the mask's mean and its least there, as the wheel arches, the dirtiest part, are far from the band.
+// The game takes shine away by the same mask, so it is corrected where it is read.
 constexpr const char* kDirtFunctions = R"(
 float fh2DirtLevel(float y) { return y >= 2.0 ? y - 2.0 : y; }
 float fh2Hash(float2 p) { p = frac(p * float2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }
@@ -89,6 +94,25 @@ float fh2Noise(float2 p)
 	float2 i = floor(p), f = p - i;
 	f = f * f * (3.0 - 2.0 * f);
 	return lerp(lerp(fh2Hash(i), fh2Hash(i + float2(1, 0)), f.x), lerp(fh2Hash(i + float2(0, 1)), fh2Hash(i + 1.0), f.x), f.y);
+}
+float fh2MaskSeam(float2 uv, inout float mask)
+{
+	float2 dx = ddx(uv * float2(4.0, 1.0)), dy = ddy(uv * float2(4.0, 1.0));
+	float stretch = (dot(dx, dx) + dot(dy, dy)) / max(abs(dx.x * dy.y - dx.y * dy.x), 1e-12);
+	float seam = smoothstep(10.0, 25.0, stretch);
+	[branch] if (seam > 0.0)
+	{
+		Texture2D<float4> image = g_Texture2DDescriptorHeap[DirtMaskSampler_Texture2DDescriptorIndex];
+		float mean = 0.0, least = 1.0;
+		for (int i = 0; i < 8; ++i)
+		{
+			float value = image.SampleLevel(g_SamplerDescriptorHeap[DirtMaskSampler_SamplerDescriptorIndex], float2((i + 0.5) / 8.0, uv.y), 3.0).x;
+			mean += value / 8.0;
+			least = min(least, value);
+		}
+		mask = lerp(mask, (mean + least) * 0.5 * DirtMaskSampler_ExpAjuste, seam);
+	}
+	return seam;
 }
 )";
 // The output is the square root of the light. The mud takes the sun's colour and the light already on the car, so it is
@@ -99,7 +123,7 @@ constexpr const char* kDirtLayer = R"(
 		float3 fh2Lin = oC0.xyz * oC0.xyz;
 		float fh2Luma = dot(fh2Lin, float3(0.299, 0.587, 0.114));
 		float2 fh2P = fh2DirtUv * float2(4.0, 1.0);
-		float fh2N = fh2Noise(fh2P * 38.0) * 0.55 + fh2Noise(fh2P * 150.0) * 0.45;
+		float fh2N = lerp(fh2Noise(fh2P * 38.0) * 0.55 + fh2Noise(fh2P * 150.0) * 0.45, 0.5, fh2Seam);
 		float fh2Cover = saturate(fh2DirtMask * 1.35 + 0.12) * saturate(alphaDirtAmount.y - 2.0);
 		float fh2Dirt = saturate(fh2Cover * (0.35 + 1.3 * fh2N)) * 0.94;
 		float3 fh2Mud = float3(0.40, 0.30, 0.19) * (0.75 + 0.5 * fh2N) * (FH2_SUN * 0.17 + fh2Luma * 0.75);
@@ -127,9 +151,11 @@ bool AddDirt(std::string& hlsl) {
                     coordinates = body.substr(uv, body.find(',', uv) - uv);
   // From the end to the start, so that the positions stay good.
   body.insert(end, std::string_view(kDirtLayer).substr(1));
-  body.insert(line_end, indent + "fh2DirtMask = " + target + ";\n");
+  body.insert(line_end, indent + "fh2DirtMask = " + target + ";\n" + indent +
+                            "[branch] if (alphaDirtAmount.y >= 2.0) { fh2Seam = fh2MaskSeam(fh2DirtUv, fh2DirtMask); " + target +
+                            " = fh2DirtMask; }\n");
   body.insert(line, indent + "fh2DirtUv = " + coordinates + ";\n");
-  body.insert(open + 1, "\n\tfloat fh2DirtMask = 0.0;\n\tfloat2 fh2DirtUv = 0.0;");
+  body.insert(open + 1, "\n\tfloat fh2DirtMask = 0.0, fh2Seam = 0.0;\n\tfloat2 fh2DirtUv = 0.0;");
   for (size_t at = open; (at = body.find(kAmount, at)) != std::string::npos;) {
     if (body.compare(at + kAmount.size(), 5, " >= 2") == 0 || body.compare(at + kAmount.size(), 6, " - 2.0") == 0) {
       at += kAmount.size();  // the layer's own
