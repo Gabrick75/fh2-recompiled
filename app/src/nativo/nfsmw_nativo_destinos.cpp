@@ -3390,7 +3390,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     }
     auto it = resueltas_.find(base);
     if (it == resueltas_.end() || !it->second.imagen.preparada) {
-      Rechazar(4, "Swap sin textura resuelta: se pinta el color de prueba");
+      Rechazar(4, "Swap sin textura resuelta: la salida queda en negro");
       return false;
     }
     Resuelta& resuelta = it->second;
