@@ -74,6 +74,7 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST_CAR_PACK = 48;
     private static final int REQUEST_CAR_MOD_PAGE = 49;
     private static final int REQUEST_CAR_MOD_FILE = 50;
+    private static final int REQUEST_NETWORK_ACCESS = 51;
     private static final String TREE_URI = "tree_uri";
     // Relative to the internal storage root (the "jogos" folder holds the user's games).
     static final String GAME_FOLDER_NAME = "jogos/ForzaHorizon2";
@@ -2104,10 +2105,33 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                     }
                 },
                 () -> {
-                    if (hasRoomForCarMod(true)) {
-                        startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
-                    }
+                    if (hasRoomForCarMod(true)) openCarModPage();
                 });
+    }
+
+    private void openCarModPage() {
+        if (ModDownloadActivity.networkBlocked(this)) {
+            showChoices(tr(R.string.network_blocked), tr(R.string.network_blocked_message),
+                    new String[] {tr(R.string.cancel), tr(R.string.network_allow)},
+                    () -> { }, this::openNetworkSettings);
+            return;
+        }
+        startActivityForResult(new Intent(this, ModDownloadActivity.class), REQUEST_CAR_MOD_PAGE);
+    }
+
+    // Android has no question to ask for this: only the player can turn it on, in the app's data usage screen
+    // (LineageOS keeps the switch there) or in the app's own page.
+    private void openNetworkSettings() {
+        Uri app = Uri.fromParts("package", getPackageName(), null);
+        for (String screen : new String[] {Settings.ACTION_IGNORE_BACKGROUND_DATA_RESTRICTIONS_SETTINGS,
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS}) {
+            try {
+                startActivityForResult(new Intent(screen, app), REQUEST_NETWORK_ACCESS);
+                return;
+            } catch (ActivityNotFoundException | SecurityException e) {
+                // the next one
+            }
+        }
     }
 
     /**
@@ -2574,6 +2598,11 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
         }
         if (requestCode == REQUEST_STORAGE_ACCESS || requestCode == REQUEST_LEGACY_STORAGE) {
             storageAccessAnswered();
+            return;
+        }
+        if (requestCode == REQUEST_NETWORK_ACCESS) {
+            // Allowed: on to the page the player asked for. Still blocked: they know where the switch is.
+            if (!ModDownloadActivity.networkBlocked(this)) openCarModPage();
             return;
         }
         if (requestCode == REQUEST_CAR_MOD_PAGE || requestCode == REQUEST_CAR_MOD_FILE) {

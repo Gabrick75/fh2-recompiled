@@ -407,6 +407,12 @@
     <string name="car_mod_have_file" formatted="false">I have the .7z</string>
     <string name="car_mod_none" formatted="false">Not installed</string>
     <string name="car_mod_page_hint" formatted="false">Tap the page\'s download button. The app does the rest.</string>
+    <string name="network_blocked" formatted="false">Internet blocked for this app</string>
+    <string name="network_blocked_message" formatted="false">Your system is blocking this app\'s internet access, so the mod\'s page cannot open.\n\nOn the next screen, turn on \"Allow network access\" (and Wi-Fi or mobile data, if they are off) and come back.</string>
+    <string name="network_allow" formatted="false">Open settings</string>
+    <string name="car_mod_page_failed" formatted="false">The mod\'s page did not open. Check the connection, and any VPN, firewall or ad-blocking DNS.\n\nYou can also download the .7z in the browser and then choose \"I have the .7z\".</string>
+    <string name="car_mod_page_retry" formatted="false">Try again</string>
+    <string name="car_mod_page_browser" formatted="false">Open in browser</string>
     <string name="car_mod_downloading" formatted="false">Downloading… %1$d %%</string>
     <string name="car_mod_checking" formatted="false">Checking the file… %1$d %%</string>
     <string name="car_mod_installing" formatted="false">Installing… %1$d %%. Keep the app open.</string>
