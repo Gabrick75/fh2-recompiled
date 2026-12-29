@@ -38,6 +38,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <cstring>
 
@@ -75,6 +76,75 @@ bool FirmaValida(uint32_t flags_be) {
 
 }  // namespace
 
+#if defined(FH2_RECOMP)
+// Dirt on the cars (app/src/fh2_sujeira.cpp). The paint shaders read a mask of where dirt gathers and the amount,
+// alphaDirtAmount.y, but on the Xbox 360 they barely show it. With 2 or more in it (2 + dirt from 0 to 1) they get a
+// layer of mud here, over the finished colour; below 2 they draw as before. The renderer knows a library with the
+// layer by fh2Hash's 0.1031 (kFh2MarcaBarro in nfsmw_nativo_shaders.cpp). Returns whether the shader is one of them.
+constexpr const char* kDirtFunctions = R"(
+float fh2DirtLevel(float y) { return y >= 2.0 ? y - 2.0 : y; }
+float fh2Hash(float2 p) { p = frac(p * float2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return frac((p.x + p.y) * p.x); }
+float fh2Noise(float2 p)
+{
+	float2 i = floor(p), f = p - i;
+	f = f * f * (3.0 - 2.0 * f);
+	return lerp(lerp(fh2Hash(i), fh2Hash(i + float2(1, 0)), f.x), lerp(fh2Hash(i + float2(0, 1)), fh2Hash(i + 1.0), f.x), f.y);
+}
+)";
+// The output is the square root of the light. The mud takes the sun's colour and the light already on the car, so it is
+// dark at night, and the mask's texture is four times wider than tall on the car.
+constexpr const char* kDirtLayer = R"(
+	[branch] if (alphaDirtAmount.y >= 2.0)
+	{
+		float3 fh2Lin = oC0.xyz * oC0.xyz;
+		float fh2Luma = dot(fh2Lin, float3(0.299, 0.587, 0.114));
+		float2 fh2P = fh2DirtUv * float2(4.0, 1.0);
+		float fh2N = fh2Noise(fh2P * 38.0) * 0.55 + fh2Noise(fh2P * 150.0) * 0.45;
+		float fh2Cover = saturate(fh2DirtMask * 1.35 + 0.12) * saturate(alphaDirtAmount.y - 2.0);
+		float fh2Dirt = saturate(fh2Cover * (0.35 + 1.3 * fh2N)) * 0.94;
+		float3 fh2Mud = float3(0.40, 0.30, 0.19) * (0.75 + 0.5 * fh2N) * (FH2_SUN * 0.17 + fh2Luma * 0.75);
+		oC0.xyz = sqrt(lerp(fh2Lin, fh2Mud, fh2Dirt));
+	}
+	)";
+
+bool AddDirt(std::string& hlsl) {
+  constexpr std::string_view kAmount = "alphaDirtAmount.y", kFetch = " = (tfetch2D(DirtMaskSampler_",
+                             kSampler = "DirtMaskSampler_SamplerDescriptorIndex, ",
+                             kEnd = "[branch] if (g_SpecConstants() & SPEC_CONSTANT_ALPHA_TEST)";
+  const size_t main = hlsl.find("void main(");
+  if (main == std::string::npos || hlsl.find(kAmount, main) == std::string::npos) {
+    return false;
+  }
+  std::string body = hlsl.substr(main);
+  const size_t fetch = body.find(kFetch), open = body.find('{'), end = body.rfind(kEnd);
+  if (fetch == std::string::npos || open == std::string::npos || end == std::string::npos) {
+    return false;
+  }
+  // "<indent>r1.w = (tfetch2D(DirtMaskSampler_..., DirtMaskSampler_SamplerDescriptorIndex, r0.zw, ...).x;"
+  const size_t line = body.rfind('\n', fetch) + 1, line_end = body.find('\n', fetch) + 1;
+  const size_t first = body.find_first_not_of('\t', line), uv = body.find(kSampler, fetch) + kSampler.size();
+  const std::string indent = body.substr(line, first - line), target = body.substr(first, fetch - first),
+                    coordinates = body.substr(uv, body.find(',', uv) - uv);
+  // From the end to the start, so that the positions stay good.
+  body.insert(end, std::string_view(kDirtLayer).substr(1));
+  body.insert(line_end, indent + "fh2DirtMask = " + target + ";\n");
+  body.insert(line, indent + "fh2DirtUv = " + coordinates + ";\n");
+  body.insert(open + 1, "\n\tfloat fh2DirtMask = 0.0;\n\tfloat2 fh2DirtUv = 0.0;");
+  for (size_t at = open; (at = body.find(kAmount, at)) != std::string::npos;) {
+    if (body.compare(at + kAmount.size(), 5, " >= 2") == 0 || body.compare(at + kAmount.size(), 6, " - 2.0") == 0) {
+      at += kAmount.size();  // the layer's own
+      continue;
+    }
+    const std::string level = "fh2DirtLevel(" + std::string(kAmount) + ")";
+    body.replace(at, kAmount.size(), level);
+    at += level.size();
+  }
+  const bool sun = hlsl.find("#define shDirectionalColour ") != std::string::npos;
+  hlsl = hlsl.substr(0, main) + "#define FH2_SUN " + (sun ? "shDirectionalColour.xyz" : "fh2Luma") + kDirtFunctions + body;
+  return true;
+}
+#endif
+
 int main(int argc, char** argv) try {
   if (argc < 4) {
     std::printf("uso: nfsmw_hlsl <entrada> <salida> <shader_common.h>\n");
@@ -99,6 +169,9 @@ int main(int argc, char** argv) try {
   if (ec) throw std::runtime_error("no se pudo crear la carpeta de salida");
 
   size_t total = 0, ok = 0, saltados = 0;
+#if defined(FH2_RECOMP)
+  size_t con_barro = 0;
+#endif
   for (const auto& e : std::filesystem::directory_iterator(entrada)) {
     if (!e.is_regular_file() || e.path().extension() != ".bin") {
       continue;
@@ -153,6 +226,10 @@ int main(int argc, char** argv) try {
       continue;
     }
 
+#if defined(FH2_RECOMP)
+    con_barro += AddDirt(recompilador.out);
+#endif
+
     auto destino = salida / e.path().filename();
     destino.replace_extension(".hlsl");
     FILE* f = std::fopen(destino.string().c_str(), "wb");
@@ -167,6 +244,9 @@ int main(int argc, char** argv) try {
   }
 
   std::printf("\n%zu shaders: %zu traducidos, %zu saltados\n", total, ok, saltados);
+#if defined(FH2_RECOMP)
+  std::printf("%zu with the dirt layer\n", con_barro);
+#endif
   return total > 0 && ok == total ? 0 : 2;
 } catch (const std::exception& error) {
   std::fprintf(stderr, "error: %s\n", error.what());
