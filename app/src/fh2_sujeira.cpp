@@ -17,7 +17,8 @@
 //
 // The game cleans the car whenever it is made again: each start, race and change of car. So the player's dirt is kept
 // here by car model, in fh2_sujeira.txt with the saves, and given back when the game's is 0. With the option off the
-// file is deleted: that is how the cars are washed.
+// file is deleted, which washes all the cars. The photo mode's repair (sub_828881A8) washes the car in it, and is offered
+// for a dirty car too, not only for a damaged one (sub_82888010).
 
 #include <rex/cvar.h>
 #include <rex/hook.h>
@@ -26,6 +27,7 @@
 #include <rex/runtime.h>
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -34,6 +36,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <string>
 
 REXCVAR_DEFINE_BOOL(fh2_sujeira, false, "FH2",
@@ -52,11 +55,15 @@ using nfsmw::nativo::Fh2LibraryHasDirt;
 
 REX_EXTERN(__imp__sub_825357F8);
 REX_EXTERN(__imp__sub_82F1E0F8);
+REX_EXTERN(__imp__sub_828881A8);
+REX_EXTERN(__imp__sub_82888010);
+REX_EXTERN(__imp__sub_82500888);
 REX_EXTERN(sub_82F4B828);
 
 namespace {
 
-constexpr uint32_t kCarPhysics = 0x2D90, kCarPresentation = 0x2D94, kCarKind = 0x2DD0, kCarModel = 0x2E50, kCarDirt = 0x3C5C;
+constexpr uint32_t kCarPhysics = 0x2D90, kCarPresentation = 0x2D94, kCarKind = 0x2DD0, kCarModel = 0x2E50, kCarDirt = 0x3C5C,
+                   kCarDamaged = 0x3D65;  // a byte
 constexpr uint32_t kPlayer = 0;                  // of kCarKind
 constexpr uint32_t kMaxDirtApplied = 0x833F8980;  // GlobalCarAttribs.xml's MaxDirtApplied, 0.4 without one
 
@@ -127,7 +134,7 @@ float DirtFromDust(const uint8_t* base, uint32_t car, float seconds) {
   return metres / (1609.34f * (miles > 0 ? miles : 10.0f));
 }
 
-// The player's dirt by car model. Only the game's simulation thread comes here.
+// The player's dirt by car model.
 class Garage {
  public:
   Garage() {
@@ -158,6 +165,11 @@ class Garage {
   float Get(uint32_t model) const {
     const auto it = dirt_.find(model);
     return it == dirt_.end() ? 0.0f : it->second;
+  }
+
+  void Wash(uint32_t model) {
+    dirt_.erase(model);
+    Save();
   }
 
   void Set(uint32_t model, float dirt) {
@@ -199,6 +211,16 @@ class Garage {
   std::chrono::steady_clock::time_point next_{};
 };
 
+Garage& TheGarage() {
+  static Garage garage;
+  return garage;
+}
+
+// Of the garage and of the player's dirt: the photo mode may not run in the simulation's thread.
+std::mutex g_mutex;
+std::atomic<uint32_t> g_player_car{0};
+thread_local bool t_photo_repair = false;
+
 // Sends the dirt to the car's drawing: the game does it only above 20 mph.
 void Show(PPCContext& ctx, uint8_t* base, uint32_t car, float dirt) {
   const uint32_t presentation = LoadU32(base + car + kCarPresentation);
@@ -216,7 +238,7 @@ void Show(PPCContext& ctx, uint8_t* base, uint32_t car, float dirt) {
 
 // A full car's update: r3 = car, f1 = seconds, below 0 while rewinding.
 REX_HOOK_RAW(sub_825357F8) {
-  static Garage garage;
+  Garage& garage = TheGarage();
   const uint32_t car = ctx.r3.u32;
   uint8_t* dirt = base + car + kCarDirt;
   const float before = LoadF32(dirt), seconds = float(ctx.f1.f64);
@@ -224,12 +246,14 @@ REX_HOOK_RAW(sub_825357F8) {
   if (!Enabled()) {
     return;
   }
+  const std::lock_guard lock(g_mutex);
   // In place of what the game added, or took while rewinding.
   const float gathered = std::clamp(before + DirtFromDust(base, car, seconds), 0.0f, 1.0f);
   StoreF32(dirt, std::isfinite(gathered) ? gathered : before);
   if (LoadU32(base + car + kCarKind) != kPlayer) {
     return;
   }
+  g_player_car.store(car, std::memory_order_relaxed);
   if (const double test = REXCVAR_GET(fh2_sujeira_teste); test >= 0) {
     Show(ctx, base, car, float(test));
     return;
@@ -258,4 +282,39 @@ REX_HOOK_RAW(sub_82F1E0F8) {
     ctx.f1.f64 = 2.0 + std::clamp(ctx.f1.f64 / (most > 0 ? most : 1.0), 0.0, 1.0);
   }
   __imp__sub_82F1E0F8(ctx, base);
+}
+
+// The photo mode's repair, once confirmed.
+REX_HOOK_RAW(sub_828881A8) {
+  t_photo_repair = Enabled();
+  __imp__sub_828881A8(ctx, base);
+  t_photo_repair = false;
+}
+
+// One of the steps of that repair, with the car in r3.
+REX_HOOK_RAW(sub_82500888) {
+  const uint32_t car = ctx.r3.u32;
+  if (t_photo_repair && car) {
+    const std::lock_guard lock(g_mutex);
+    const uint32_t model = LoadU32(base + car + kCarModel);
+    TheGarage().Wash(model);
+    StoreF32(base + car + kCarDirt, 0.0f);
+    Show(ctx, base, car, 0.0f);
+    REXLOG_INFO("[dirt] car {}: washed by the photo mode's repair", model);
+  }
+  __imp__sub_82500888(ctx, base);
+}
+
+// Adds the repair to the photo mode's buttons if the car is damaged: a dirty one passes for damaged meanwhile.
+REX_HOOK_RAW(sub_82888010) {
+  const uint32_t car = Enabled() ? g_player_car.load(std::memory_order_relaxed) : 0;
+  uint8_t* damaged = base + car + kCarDamaged;
+  const bool pretend = car && !*damaged && LoadF32(base + car + kCarDirt) >= 0.01f;
+  if (pretend) {
+    *damaged = 1;
+  }
+  __imp__sub_82888010(ctx, base);
+  if (pretend) {
+    *damaged = 0;
+  }
 }
