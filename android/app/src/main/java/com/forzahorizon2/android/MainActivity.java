@@ -808,7 +808,7 @@ public final class MainActivity extends AppCompatActivity {
                 rendererNote,
                 rendererOptions,
                 ui.header(tr(R.string.world_detail)),
-                ui.group(
+                withColorProfile(ui.group(
                         worldFactorRow(GameOptions.WORLD_GRASS, tr(R.string.world_grass),
                                 tr(R.string.world_grass_description)),
                         ui.toggleRow(tr(R.string.foliage_coverage), tr(R.string.foliage_coverage_description),
@@ -823,9 +823,62 @@ public final class MainActivity extends AppCompatActivity {
                         worldFactorRow(GameOptions.WORLD_CROWD, tr(R.string.world_crowd),
                                 tr(R.string.world_crowd_description)),
                         worldFactorRow(GameOptions.WORLD_TRAFFIC, tr(R.string.world_traffic),
-                                tr(R.string.world_traffic_description))),
+                                tr(R.string.world_traffic_description)))),
                 ui.footer(tr(R.string.world_detail_footer)),
                 restoreDefaultsGroup());
+    }
+
+    /** The color profile, the custom one's sliders (only shown with it) and the full motion blur, at the group's end. */
+    private LinearLayout withColorProfile(LinearLayout group) {
+        LinearLayout[] sliders = {
+                colorRow(GameOptions.COLOR_BRIGHTNESS, tr(R.string.color_brightness), true),
+                colorRow(GameOptions.COLOR_CONTRAST, tr(R.string.color_contrast), false),
+                colorRow(GameOptions.COLOR_SATURATION, tr(R.string.color_saturation), false),
+                colorRow(GameOptions.COLOR_TEMPERATURE, tr(R.string.color_temperature), true),
+                colorRow(GameOptions.COLOR_GAMMA, tr(R.string.color_gamma), false),
+                colorRow(GameOptions.COLOR_VIGNETTE, tr(R.string.color_vignette), false)};
+        Runnable show = () -> {
+            boolean custom = GameOptions.COLOR_CUSTOM.equals(GameOptions.get(this, GameOptions.COLOR_PROFILE));
+            for (LinearLayout row : sliders) row.setVisibility(custom ? View.VISIBLE : View.GONE);
+            Menu.refreshDividers(group);
+        };
+        group.addView(ui.dropdownRow(tr(R.string.color_profile), tr(R.string.color_profile_description),
+                new String[] {tr(R.string.color_original), tr(R.string.color_vivid), tr(R.string.color_warm),
+                        tr(R.string.color_cold), tr(R.string.color_cinema), tr(R.string.color_custom)},
+                java.util.Arrays.asList(GameOptions.COLOR_PROFILES)
+                        .indexOf(GameOptions.get(this, GameOptions.COLOR_PROFILE)),
+                index -> {
+                    GameOptions.set(this, GameOptions.COLOR_PROFILE, GameOptions.COLOR_PROFILES[index]);
+                    show.run();
+                }));
+        for (LinearLayout row : sliders) group.addView(row);
+        group.addView(ui.toggleRow(tr(R.string.full_blur), tr(R.string.full_blur_description),
+                GameOptions.flag(this, GameOptions.FULL_BLUR), v -> GameOptions.flag(this, GameOptions.FULL_BLUR, v)));
+        show.run();
+        return group;
+    }
+
+    /** One value of the custom color profile, in percent; signed when 0 is its middle. */
+    private LinearLayout colorRow(String key, String title, boolean signed) {
+        String[] values = GameOptions.colorValues(key);
+        LinearLayout box = ui.column();
+        TextView readout = ui.text("", 18, Menu.PRIMARY, true);
+        box.addView(readout);
+        int chosen = Math.max(0, java.util.Arrays.asList(values).indexOf(GameOptions.get(this, key)));
+        Slider slider = ui.slider(0, values.length - 1, 1, chosen);
+        box.addView(slider, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT));
+        Runnable show = () -> {
+            int percent = Math.round(Float.parseFloat(GameOptions.get(this, key)) * 100);
+            readout.setText((signed && percent > 0 ? "+" : "") + percent + " %");
+        };
+        slider.addOnChangeListener((s, value, fromUser) -> {
+            if (!fromUser) return;
+            GameOptions.set(this, key, values[Math.max(0, Math.min(values.length - 1, Math.round(value)))]);
+            show.run();
+        });
+        show.run();
+        return ui.stackedRow(title, null, box);
     }
 
     /**
