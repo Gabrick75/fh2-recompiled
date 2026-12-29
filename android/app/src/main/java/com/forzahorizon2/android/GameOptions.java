@@ -87,6 +87,7 @@ final class GameOptions {
     static final String COLOR_TEMPERATURE = "color_temperature";
     static final String COLOR_GAMMA = "color_gamma";
     static final String COLOR_VIGNETTE = "color_vignette";
+    static final String CAR_DIRT = "car_dirt";  // fh2_sujeira (fh2_sujeira.cpp, native): off by default; off washes the cars
     static final String FULL_BLUR = "full_blur";  // fh2_nativo_desfoque_total (native): the car blurs too, off by default
 
     /** The positions of a custom color slider. */
@@ -725,6 +726,7 @@ final class GameOptions {
             // The FH2 frame generation engine tells the car from the world by the mark this takes away.
             args.add("--fh2_nativo_desfoque_total=" + (flag(context, FULL_BLUR) &&
                     !(flag(context, FRAME_GEN) && "fh2".equals(get(context, FRAME_GEN_ENGINE)))));
+            args.add("--fh2_sujeira=" + flag(context, CAR_DIRT));
             String profile = get(context, COLOR_PROFILE);
             args.add("--nfsmw_posproceso=" + profile);
             if (COLOR_CUSTOM.equals(profile)) {

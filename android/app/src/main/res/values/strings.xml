@@ -374,6 +374,9 @@
     <string name="color_temperature">Temperature</string>
     <string name="color_gamma">Gamma</string>
     <string name="color_vignette">Vignette (dark corners)</string>
+    <string name="car_dirt">Dirt on the car</string>
+    <string name="car_dirt_description">The car gathers mud as you drive and stays dirty between races and sessions; the Xbox 360 version never showed it.</string>
+    <string name="car_dirt_footer">To wash the cars, turn this off, play and turn it on again. Needs the native renderer and the current shader library.</string>
     <string name="full_blur">Full motion blur</string>
     <string name="full_blur_description">The car blurs too when it speeds up, not only the road and the scenery as on the Xbox 360. The view from inside the car stays as it was. Stays off with the FH2 frame generation engine. Only in the native renderer, from the next time the game starts.</string>
     <string name="world_detail">World detail</string>
