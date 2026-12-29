@@ -47,6 +47,7 @@ target_sources(fh2 PRIVATE "${CMAKE_CURRENT_LIST_DIR}/android_touch.cpp"
                            "${CMAKE_CURRENT_LIST_DIR}/android_rendimiento.cpp"
                            "${CMAKE_CURRENT_LIST_DIR}/android_audio.cpp"
                            "${CMAKE_CURRENT_LIST_DIR}/android_hdr.cpp"
+                           "${CMAKE_CURRENT_LIST_DIR}/android_photos.cpp"
                            "${CMAKE_CURRENT_LIST_DIR}/android_tela.cpp"
                            "${CMAKE_CURRENT_LIST_DIR}/android_vibration.cpp")
 

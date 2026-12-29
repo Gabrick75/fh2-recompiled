@@ -37,6 +37,9 @@
 #include "nfsmw_reflejo_demanda.h"  // road reflection only when it is read
 
 #include "nfsmw_ajustes_graficos.h"
+#if defined(FH2_RECOMP)
+#include "../fh2_fotos.h"  // the photo mode's photos, exported
+#endif
 
 #include <rex/cvar.h>
 #include <rex/graphics/xenos.h>
@@ -986,6 +989,10 @@ struct LecturaPendiente {
   uint32_t info;          // RB_COPY_DEST_INFO
   uint32_t bytes_texel = 4;  // 4 (8888) or 8 (FH2's 16_16_16_16_FLOAT tables)
   bool fh2_volcar = false;   // fh2_nativo_diag_volcar_resueltas: to a file, not to guest memory
+  // Fh2LeerEntera: the size of the image in the buffer (0 = ancho x alto), and whether it is a photo to export.
+  uint32_t fh2_ancho_imagen = 0;
+  uint32_t fh2_alto_imagen = 0;
+  bool fh2_foto = false;
 };
 
 // Output slots with nfsmw_nativo_salida_sin_espera (without it, only slot 0 is used).
@@ -2407,6 +2414,12 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
 #endif
     if (resuelta) {
       Preparar(resuelta->imagen);
+#if defined(FH2_RECOMP)
+      if (Fh2CopiaDe(reg, kFh2FotoAncho, kFh2FotoAlto)) {
+        fh2_foto_reg_ = reg;  // a photo, if its thumbnail follows (Fh2LeerFoto)
+        fh2_foto_cuadro_ = presentados_;
+      }
+#endif
       // What the game asks for and what fits in the render target.
       const uint32_t pedido_ancho =
           std::min(uint32_t(x1 - x0), destino_render->ancho - uint32_t(x0));
@@ -8142,10 +8155,142 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   }
 #endif
 
+  // The host-visible buffer of a read-back, with room for that many bytes; nullptr if it could not be created. It may
+  // submit the recorded work, so whatever is recorded for the read-back goes after it.
+  Lectura* PrepararLectura(uint64_t clave, VkDeviceSize bytes) {
+    // One buffer per slot: the previous submission may still be copying into the other slot's.
+    Lectura* puntero = &lecturas_[clave ^ (uint64_t(ranura_) << 63)];
+    if (puntero->bytes < bytes && puntero->bufer != VK_NULL_HANDLE) {
+      // Larger: the old buffer may have recorded or submitted copies.
+      EnviarTrabajo(true);
+      EsperarGpu();
+      DestruirLectura(*puntero);
+      if (!Grabar()) {
+        return nullptr;
+      }
+      puntero = &lecturas_[clave ^ (uint64_t(ranura_) << 63)];
+      if (puntero->bytes < bytes && puntero->bufer != VK_NULL_HANDLE) {
+        DestruirLectura(*puntero);  // the GPU has nothing pending any more
+      }
+    }
+    Lectura& lectura = *puntero;
+    if (lectura.bytes < bytes) {
+      uint32_t tipo = 0;
+      if (!rex::ui::vulkan::util::CreateDedicatedAllocationBuffer(
+              dispositivo_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+              rex::ui::vulkan::util::MemoryPurpose::kReadback, lectura.bufer, lectura.memoria, &tipo)) {
+        lectura = Lectura{};
+        Rechazar(16, "no se pudo crear un bufer de lectura de una textura resuelta");
+        return nullptr;
+      }
+      void* mapeado = nullptr;
+      if (dfn_.vkMapMemory(device_, lectura.memoria, 0, VK_WHOLE_SIZE, 0, &mapeado) != VK_SUCCESS) {
+        DestruirLectura(lectura);
+        Rechazar(16, "no se pudo crear un bufer de lectura de una textura resuelta");
+        return nullptr;
+      }
+      lectura.datos = static_cast<uint8_t*>(mapeado);
+      lectura.bytes = bytes;
+      lectura.coherente = (dispositivo_->memory_types().host_coherent >> tipo) & 0x1;
+    }
+    return &lectura;
+  }
+
+#if defined(FH2_RECOMP)
+  /*
+   * The photo mode's photos. In one frame the game resolves the picture (1280x720) and then its thumbnail (192x112),
+   * and the CPU compresses both to JPEG from guest memory. Fh2ResueltaSuelta takes neither: the picture goes to the
+   * scratch area 1DAC5000 and the thumbnail is under 256 KiB, so every photo was saved black with a thumbnail of
+   * noise. The thumbnail's size is only seen here, so its resolve reads both back, the picture from the resolved
+   * image it was just drawn from; the light table that shares the scratch area is never in guest memory at that point.
+   */
+  static constexpr uint32_t kFh2FotoAncho = 1280, kFh2FotoAlto = 720;
+  static constexpr uint32_t kFh2MiniaturaAncho = 192, kFh2MiniaturaAlto = 112;
+
+  static bool Fh2CopiaDe(const RegistrosCopia& reg, uint32_t ancho, uint32_t alto) {
+    return (reg.rb_copy_dest_pitch & 0x3FFF) == ancho && ((reg.rb_copy_dest_pitch >> 16) & 0x3FFF) == alto &&
+           ((reg.rb_copy_dest_info >> 7) & 0x3F) == 6;  // 8_8_8_8
+  }
+
+  // A whole resolved image to guest memory, scaled to the guest's size on the CPU if the image is not at it
+  // (fh2_nativo_escala).
+  void Fh2LeerEntera(const RegistrosCopia& reg, const Imagen& imagen, uint32_t ancho, uint32_t alto, bool foto) {
+    if (imagen.formato != kFormatoColor || !imagen.preparada) {
+      return;
+    }
+    // The buffer's own key: LeerResuelta's for the same address may be of another size.
+    const uint64_t clave = (uint64_t(reg.rb_copy_dest_base) << 32) ^ 0xF0F0F0F0u;
+    Lectura* const lectura = PrepararLectura(clave, VkDeviceSize(imagen.ancho) * imagen.alto * 4);
+    if (!lectura) {
+      return;
+    }
+    BarreraMemoria(VK_ACCESS_MEMORY_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    VkBufferImageCopy copia{};
+    copia.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    copia.imageExtent = {imagen.ancho, imagen.alto, 1};
+    dfn_.vkCmdCopyImageToBuffer(comandos_trabajo_, imagen.imagen, VK_IMAGE_LAYOUT_GENERAL, lectura->bufer, 1, &copia);
+    LecturaPendiente pendiente{lectura, reg.rb_copy_dest_base, 0, 0, ancho, alto, reg.rb_copy_dest_pitch & 0x3FFF,
+                               (reg.rb_copy_dest_pitch >> 16) & 0x3FFF, reg.rb_copy_dest_info};
+    pendiente.fh2_ancho_imagen = imagen.ancho;
+    pendiente.fh2_alto_imagen = imagen.alto;
+    pendiente.fh2_foto = foto;
+    lecturas_pendientes_.push_back(pendiente);
+  }
+
+  // The average of the image's texels under each guest texel (the nearest one when the image is smaller).
+  static std::vector<uint8_t> Fh2Reducir(const uint8_t* datos, uint32_t ancho, uint32_t alto, uint32_t ancho_final,
+                                         uint32_t alto_final) {
+    std::vector<uint8_t> salida(size_t(ancho_final) * alto_final * 4);
+    uint8_t* d = salida.data();
+    for (uint32_t y = 0; y < alto_final; ++y) {
+      const uint32_t y0 = uint32_t(uint64_t(y) * alto / alto_final);
+      const uint32_t y1 = std::max(uint32_t(uint64_t(y + 1) * alto / alto_final), y0 + 1);
+      for (uint32_t x = 0; x < ancho_final; ++x, d += 4) {
+        const uint32_t x0 = uint32_t(uint64_t(x) * ancho / ancho_final);
+        const uint32_t x1 = std::max(uint32_t(uint64_t(x + 1) * ancho / ancho_final), x0 + 1);
+        uint32_t suma[4] = {};
+        for (uint32_t j = y0; j < y1; ++j) {
+          const uint8_t* s = datos + (size_t(j) * ancho + x0) * 4;
+          for (uint32_t i = x0; i < x1; ++i, s += 4) {
+            for (uint32_t c = 0; c < 4; ++c) suma[c] += s[c];
+          }
+        }
+        const uint32_t n = (x1 - x0) * (y1 - y0);
+        for (uint32_t c = 0; c < 4; ++c) d[c] = uint8_t((suma[c] + n / 2) / n);
+      }
+    }
+    return salida;
+  }
+
+  // Whether this resolve is a photo's thumbnail; if so, the photo and the thumbnail are read back.
+  bool Fh2LeerFoto(const RegistrosCopia& reg, const Resuelta& miniatura) {
+    if (!Fh2CopiaDe(reg, kFh2MiniaturaAncho, kFh2MiniaturaAlto) || fh2_foto_cuadro_ != presentados_) {
+      return false;
+    }
+    const auto foto = resueltas_.find(fh2_foto_reg_.rb_copy_dest_base & 0x1FFFFFFF);
+    if (foto == resueltas_.end()) {
+      return false;
+    }
+    Fh2LeerEntera(fh2_foto_reg_, foto->second.imagen, kFh2FotoAncho, kFh2FotoAlto, true);
+    Fh2LeerEntera(reg, miniatura.imagen, kFh2MiniaturaAncho, kFh2MiniaturaAlto, false);
+    REXLOG_INFO("[fh2 nativo] foto del modo foto: {:08X} (imagen de {}x{}) y su miniatura {:08X}, a la memoria del "
+                "invitado", fh2_foto_reg_.rb_copy_dest_base & 0x1FFFFFFF, foto->second.imagen.ancho,
+                foto->second.imagen.alto, reg.rb_copy_dest_base & 0x1FFFFFFF);
+    return true;
+  }
+  RegistrosCopia fh2_foto_reg_;             // the frame's last 1280x720 8_8_8_8 resolve
+  uint64_t fh2_foto_cuadro_ = UINT64_MAX;   // and its frame
+#endif
+
   // Read-back of a small resolved texture: the copied rectangle goes to a host-visible buffer in the
   // same submission; EscribirLecturas moves it into guest memory.
   void LeerResuelta(const RegistrosCopia& reg, const Resuelta& resuelta, int32_t x0, int32_t y0,
                     uint32_t dx, uint32_t dy, uint32_t ancho, uint32_t alto) {
+#if defined(FH2_RECOMP)
+    if (Fh2LeerFoto(reg, resuelta)) {
+      return;
+    }
+#endif
     const int32_t maximo = REXCVAR_GET(nfsmw_nativo_leer_resueltas_texels);
     bool leer = maximo > 0 && uint64_t(ancho) * alto <= uint64_t(maximo);
 #if defined(FH2_RECOMP)
@@ -8216,41 +8361,11 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     const VkDeviceSize bytes = VkDeviceSize(ancho) * alto * bytes_texel;
     const uint64_t clave = (uint64_t(reg.rb_copy_dest_base) << 32) ^ (uint64_t(uint32_t(x0)) << 16) ^
                            uint64_t(uint32_t(y0));
-    // One buffer per slot: the previous submission may still be copying into the other slot's.
-    Lectura* puntero = &lecturas_[clave ^ (uint64_t(ranura_) << 63)];
-    if (puntero->bytes < bytes && puntero->bufer != VK_NULL_HANDLE) {
-      // Larger: the old buffer may have recorded or submitted copies.
-      EnviarTrabajo(true);
-      EsperarGpu();
-      DestruirLectura(*puntero);
-      if (!Grabar()) {
-        return;
-      }
-      puntero = &lecturas_[clave ^ (uint64_t(ranura_) << 63)];
-      if (puntero->bytes < bytes && puntero->bufer != VK_NULL_HANDLE) {
-        DestruirLectura(*puntero);  // the GPU has nothing pending any more
-      }
+    Lectura* const puntero = PrepararLectura(clave, bytes);
+    if (!puntero) {
+      return;
     }
     Lectura& lectura = *puntero;
-    if (lectura.bytes < bytes) {
-      uint32_t tipo = 0;
-      if (!rex::ui::vulkan::util::CreateDedicatedAllocationBuffer(
-              dispositivo_, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-              rex::ui::vulkan::util::MemoryPurpose::kReadback, lectura.bufer, lectura.memoria, &tipo)) {
-        lectura = Lectura{};
-        Rechazar(16, "no se pudo crear un bufer de lectura de una textura resuelta");
-        return;
-      }
-      void* mapeado = nullptr;
-      if (dfn_.vkMapMemory(device_, lectura.memoria, 0, VK_WHOLE_SIZE, 0, &mapeado) != VK_SUCCESS) {
-        DestruirLectura(lectura);
-        Rechazar(16, "no se pudo crear un bufer de lectura de una textura resuelta");
-        return;
-      }
-      lectura.datos = static_cast<uint8_t*>(mapeado);
-      lectura.bytes = bytes;
-      lectura.coherente = (dispositivo_->memory_types().host_coherent >> tipo) & 0x1;
-    }
     VkBufferImageCopy copia{};
     copia.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     copia.imageOffset = {int32_t(dx), int32_t(dy), 0};
@@ -8317,6 +8432,17 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
             .write(reinterpret_cast<const char*>(lectura.datos), std::streamsize(p.ancho) * p.alto * p.bytes_texel);
         continue;
       }
+      std::vector<uint8_t> fh2_reducida;
+      if (p.fh2_ancho_imagen && (p.fh2_ancho_imagen != p.ancho || p.fh2_alto_imagen != p.alto)) {
+        fh2_reducida = Fh2Reducir(lectura.datos, p.fh2_ancho_imagen, p.fh2_alto_imagen, p.ancho, p.alto);
+      }
+      const uint8_t* const datos = fh2_reducida.empty() ? lectura.datos : fh2_reducida.data();
+      if (p.fh2_foto) {
+        fh2::fotos::Tomada({lectura.datos, lectura.datos + size_t(p.fh2_ancho_imagen) * p.fh2_alto_imagen * 4},
+                           p.fh2_ancho_imagen, p.fh2_alto_imagen);
+      }
+#else
+      const uint8_t* const datos = lectura.datos;
 #endif
       if (p.bytes_texel == 8) {
         EscribirLectura64(p, lectura);
@@ -8344,7 +8470,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
         }
         const uint64_t fila = base + ((uint64_t(ty >> 5) * baldosas_por_fila) << 12);
         const uint16_t* const local = tabla.data() + size_t(ty & 31) * 32;
-        const uint8_t* s = lectura.datos + size_t(j) * p.ancho * 4;
+        const uint8_t* s = datos + size_t(j) * p.ancho * 4;
         for (uint32_t i = 0; i < p.ancho; ++i, s += 4) {
           const uint32_t tx = uint32_t(p.x0) + i;
           if (tx >= p.pitch) {

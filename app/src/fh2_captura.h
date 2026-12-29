@@ -5,10 +5,12 @@
 
 #pragma once
 
+#include <filesystem>
 #include <functional>
 
 namespace rex::ui {
 class Presenter;
+struct RawImage;
 }
 
 namespace fh2::captura {
@@ -19,5 +21,8 @@ void Arrancar(std::function<rex::ui::Presenter*()> obtener_presentador);
 
 // Stops the thread (idempotent).
 void Parar();
+
+// Writes the image as a PNG, creating its folder.
+bool EscribirPng(const rex::ui::RawImage& imagen, const std::filesystem::path& ruta);
 
 }  // namespace fh2::captura

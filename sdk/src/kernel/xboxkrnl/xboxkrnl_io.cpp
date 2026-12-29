@@ -19,6 +19,7 @@
 #include <rex/filesystem/device.h>
 #include <rex/filesystem/devices/host_path_device.h>
 #include <rex/filesystem/devices/host_path_file.h>
+#include <rex/kernel/xboxkrnl/io.h>
 #include <rex/kernel/xboxkrnl/private.h>
 #include <rex/logging.h>
 #include <rex/memory.h>
@@ -486,6 +487,12 @@ static bool IsValidPath(const std::string_view s, bool is_pattern) {
   return true;
 }
 
+static std::atomic<FileCreatedObserver> g_file_created_observer{nullptr};
+
+void SetFileCreatedObserver(FileCreatedObserver observer) {
+  g_file_created_observer.store(observer, std::memory_order_release);
+}
+
 u32 NtCreateFile_entry(mapped_u32 handle_out, u32 desired_access,
                        ppc_ptr_t<X_OBJECT_ATTRIBUTES> object_attrs,
                        ppc_ptr_t<X_IO_STATUS_BLOCK> io_status_block, mapped_u64 allocation_size_ptr,
@@ -559,6 +566,11 @@ u32 NtCreateFile_entry(mapped_u32 handle_out, u32 desired_access,
       }
       if (extension == ".wmv") {
         NfsmwAnotarApertura(vfs_file->entry(), std::string(target_path));
+      }
+    }
+    if (file_action != rex::filesystem::FileAction::kOpened) {
+      if (const FileCreatedObserver observer = g_file_created_observer.load(std::memory_order_acquire)) {
+        observer(target_path);
       }
     }
   }

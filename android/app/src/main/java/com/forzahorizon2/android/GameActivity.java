@@ -145,6 +145,7 @@ public final class GameActivity extends SDLActivity
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         super.onCreate(state);
         updateBluetoothAudio();
+        GamePhotos.start(this);
         getSystemService(AudioManager.class).registerAudioDeviceCallback(audioDevices, clock);
         useWholeScreen();
         hideSystemBars();

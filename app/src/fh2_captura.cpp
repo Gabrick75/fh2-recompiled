@@ -156,8 +156,6 @@ void Bucle(std::function<rex::ui::Presenter*()> obtener_presentador, int cada_s,
       REXLOG_WARN("[captura] {}: no hay imagen del juego que capturar", n);
       continue;
     }
-    std::error_code ec;
-    std::filesystem::create_directories(carpeta, ec);
     const auto segundos = std::chrono::duration_cast<std::chrono::seconds>(
                               std::chrono::steady_clock::now() - inicio)
                               .count();
@@ -165,10 +163,7 @@ void Bucle(std::function<rex::ui::Presenter*()> obtener_presentador, int cada_s,
     std::snprintf(nombre, sizeof(nombre), "captura_%03d_%04llds.png", n,
                   static_cast<long long>(segundos));
     const std::filesystem::path ruta = carpeta / nombre;
-    const std::vector<uint8_t> png = CodificarPng(imagen);
-    std::ofstream fichero(ruta, std::ios::binary);
-    fichero.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
-    if (!fichero) {
+    if (!EscribirPng(imagen, ruta)) {
       REXLOG_WARN("[captura] No se pudo escribir {}", ruta.string());
       continue;
     }
@@ -206,6 +201,15 @@ void Arrancar(std::function<rex::ui::Presenter*()> obtener_presentador) {
                        int(REXCVAR_GET(fh2_captura_max)));
   REXLOG_INFO("[captura] Una captura cada {} s (maximo {})", cada_s,
               int(REXCVAR_GET(fh2_captura_max)));
+}
+
+bool EscribirPng(const rex::ui::RawImage& imagen, const std::filesystem::path& ruta) {
+  std::error_code ec;
+  std::filesystem::create_directories(ruta.parent_path(), ec);
+  const std::vector<uint8_t> png = CodificarPng(imagen);
+  std::ofstream fichero(ruta, std::ios::binary);
+  fichero.write(reinterpret_cast<const char*>(png.data()), std::streamsize(png.size()));
+  return bool(fichero);
 }
 
 void Parar() {
