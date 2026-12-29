@@ -1,0 +1,200 @@
+// fh2 - dirt that shows on the cars and stays ("sujeira" means "dirt").
+//
+//   --fh2_sujeira=true
+//
+// The Xbox 360's game adds up dirt but never shows it. Each full car (0 to 7) has it at +0x3C5C, 0 to 1: sub_825357F8
+// adds to it with the distance driven above 20 mph, full after 10 miles (GlobalCarAttribs.xml), and takes from it while
+// rewinding. sub_82F4B828 sends it to the car's drawing, where sub_82F1E0F8 stores it, cut to 0.4, for the shaders'
+// alphaDirtAmount.y. The paint shaders then only lose some shine by it, in the places of a mask (the car's lower sides).
+//
+// With the option on, what is stored is 2 plus the dirt from 0 to 1. The shaders of our library take 2 or more as the
+// order to draw mud with that same mask (AddDirt in tools/xenos/recomp/nfsmw_hlsl.cpp), and draw as before below it.
+//
+// The game cleans the car whenever it is made again: each start, race and change of car. So the player's dirt is kept
+// here by car model, in fh2_sujeira.txt with the saves, and given back when the game's is 0. With the option off the
+// file is deleted: that is how the cars are washed.
+
+#include <rex/cvar.h>
+#include <rex/hook.h>
+#include <rex/logging.h>
+#include <rex/ppc/func.h>
+#include <rex/runtime.h>
+
+#include <algorithm>
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+
+REXCVAR_DEFINE_BOOL(fh2_sujeira, false, "FH2",
+                    "Cars get visibly dirty and stay so between races and sessions; off, the cars are washed")
+    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
+REXCVAR_DEFINE_DOUBLE(fh2_sujeira_teste, -1.0, "FH2", "Tests: the player's car always this dirty, 0 to 1; below 0, off")
+    .range(-1.0, 1.0)
+    .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+
+REXCVAR_DECLARE(std::string, nfsmw_renderizador);
+
+namespace nfsmw::nativo {
+bool Fh2LibraryHasDirt();  // nativo/nfsmw_nativo_shaders.cpp
+}
+using nfsmw::nativo::Fh2LibraryHasDirt;
+
+REX_EXTERN(__imp__sub_825357F8);
+REX_EXTERN(__imp__sub_82F1E0F8);
+REX_EXTERN(sub_82F4B828);
+
+namespace {
+
+constexpr uint32_t kCarPresentation = 0x2D94, kCarKind = 0x2DD0, kCarModel = 0x2E50, kCarDirt = 0x3C5C;
+constexpr uint32_t kPlayer = 0;                  // of kCarKind
+constexpr uint32_t kMaxDirtApplied = 0x833F8980;  // GlobalCarAttribs.xml's MaxDirtApplied, 0.4 without one
+
+uint32_t LoadU32(const uint8_t* p) {
+  uint32_t bits;
+  std::memcpy(&bits, p, sizeof(bits));
+  return __builtin_bswap32(bits);
+}
+
+float LoadF32(const uint8_t* p) { return std::bit_cast<float>(LoadU32(p)); }
+
+void StoreF32(uint8_t* p, float value) {
+  const uint32_t bits = __builtin_bswap32(std::bit_cast<uint32_t>(value));
+  std::memcpy(p, &bits, sizeof(bits));
+}
+
+bool Native() {
+  static const bool native = std::string(REXCVAR_GET(nfsmw_renderizador)) == "nativo";
+  return native;
+}
+
+// Only our shaders know what 2 or more means: the game's own would paint with it.
+bool Enabled() {
+  static const bool enabled = REXCVAR_GET(fh2_sujeira) && Native();
+  return enabled;
+}
+
+// The player's dirt by car model. Only the game's simulation thread comes here.
+class Garage {
+ public:
+  Garage() {
+    if (const auto* runtime = rex::Runtime::instance()) {
+      file_ = runtime->user_data_root() / "fh2_sujeira.txt";
+    }
+    std::error_code ec;
+    if (!Enabled()) {
+      if (Native() && !file_.empty() && std::filesystem::remove(file_, ec)) {
+        REXLOG_INFO("[dirt] off: the cars were washed");
+      }
+      return;
+    }
+    std::ifstream in(file_);
+    uint32_t model;
+    float dirt;
+    while (in >> model >> dirt) {
+      if (dirt > 0) {
+        dirt_[model] = std::min(dirt, 1.0f);
+      }
+    }
+    REXLOG_INFO("[dirt] on: {} dirty car(s) kept", dirt_.size());
+    if (!Fh2LibraryHasDirt()) {
+      REXLOG_WARN("[dirt] the shader library is older than the dirt: it is kept but not seen");
+    }
+  }
+
+  float Get(uint32_t model) const {
+    const auto it = dirt_.find(model);
+    return it == dirt_.end() ? 0.0f : it->second;
+  }
+
+  void Set(uint32_t model, float dirt) {
+    dirt_[model] = std::clamp(dirt, 0.0f, 1.0f);
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= next_ && std::fabs(dirt_[model] - saved_[model]) >= 0.002f) {
+      next_ = now + std::chrono::seconds(5);
+      Save();
+    }
+  }
+
+ private:
+  void Save() {
+    if (file_.empty()) {
+      return;
+    }
+    // Written aside and renamed, so that closing the game in the middle cannot leave half a file.
+    auto fresh = file_;
+    fresh += ".new";
+    {
+      std::ofstream out(fresh, std::ios::trunc);
+      for (const auto& [model, dirt] : dirt_) {
+        out << model << ' ' << dirt << '\n';
+      }
+      if (!out.flush()) {
+        REXLOG_WARN("[dirt] {} could not be written", fresh.string());
+        return;
+      }
+    }
+    std::error_code ec;
+    std::filesystem::rename(fresh, file_, ec);
+    if (!ec) {
+      saved_ = dirt_;
+    }
+  }
+
+  std::filesystem::path file_;
+  std::map<uint32_t, float> dirt_, saved_;
+  std::chrono::steady_clock::time_point next_{};
+};
+
+// Sends the dirt to the car's drawing: the game does it only above 20 mph.
+void Show(PPCContext& ctx, uint8_t* base, uint32_t car, float dirt) {
+  const uint32_t presentation = LoadU32(base + car + kCarPresentation);
+  if (!presentation) {
+    return;
+  }
+  PPCContext call = ctx;
+  call.r1.u64 -= 0x200;  // its own stack, below the caller's
+  call.r3.u64 = presentation;
+  call.f1.f64 = dirt;
+  sub_82F4B828(call, base);
+}
+
+}  // namespace
+
+// A full car's update: r3 = car, f1 = seconds, below 0 while rewinding.
+REX_HOOK_RAW(sub_825357F8) {
+  static Garage garage;
+  const uint32_t car = ctx.r3.u32;
+  __imp__sub_825357F8(ctx, base);
+  if (!Enabled() || LoadU32(base + car + kCarKind) != kPlayer) {
+    return;
+  }
+  uint8_t* dirt = base + car + kCarDirt;
+  if (const double test = REXCVAR_GET(fh2_sujeira_teste); test >= 0) {
+    Show(ctx, base, car, float(test));
+    return;
+  }
+  const uint32_t model = LoadU32(base + car + kCarModel);
+  const float now = LoadF32(dirt), kept = garage.Get(model);
+  if (now == 0 && kept > 0) {
+    StoreF32(dirt, kept);
+    Show(ctx, base, car, kept);
+    REXLOG_INFO("[dirt] car {}: {:.3f} given back", model, kept);
+  } else if (now != kept) {
+    garage.Set(model, now);
+  }
+}
+
+// Stores a car's dirt for the shaders: r3 = the car's drawing, f1 = dirt, 0 to MaxDirtApplied.
+REX_HOOK_RAW(sub_82F1E0F8) {
+  if (Enabled() && Fh2LibraryHasDirt()) {
+    const float most = LoadF32(base + kMaxDirtApplied);
+    ctx.f1.f64 = 2.0 + std::clamp(ctx.f1.f64 / (most > 0 ? most : 1.0), 0.0, 1.0);
+  }
+  __imp__sub_82F1E0F8(ctx, base);
+}

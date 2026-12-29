@@ -40,6 +40,8 @@ set(FH2_SOURCES
     src/fh2_iluminacao.cpp
     # How many traffic cars (cvar fh2_mundo_trafego).
     src/fh2_trafego.cpp
+    # Cars keep their dirt (cvar fh2_sujeira).
+    src/fh2_sujeira.cpp
     # Endless credits (cvar fh2_hack).
     src/fh2_hack.cpp
     # The main view's aspect ratio (sub_823F2290): call-site log and a test factor (cvars fh2_tela_*).
