@@ -117,6 +117,9 @@ float fh2MaskSeam(float2 uv, inout float mask)
 )";
 // The output is the square root of the light. The mud takes the sun's colour and the light already on the car, so it is
 // dark at night, and the mask's texture is four times wider than tall on the car.
+// The mask alone leaves the bonnet and most of the doors clean. Its vertical coordinate is the height on the car, 0.25 at
+// the roof, 0.5 at the bonnet, 0.75 at the sills, and TEXCOORD1 the surface's direction in the world: below the roof,
+// what looks up gets a layer, and what looks to the side gets one that grows downwards.
 constexpr const char* kDirtLayer = R"(
 	[branch] if (alphaDirtAmount.y >= 2.0)
 	{
@@ -124,7 +127,10 @@ constexpr const char* kDirtLayer = R"(
 		float fh2Luma = dot(fh2Lin, float3(0.299, 0.587, 0.114));
 		float2 fh2P = fh2DirtUv * float2(4.0, 1.0);
 		float fh2N = lerp(fh2Noise(fh2P * 38.0) * 0.55 + fh2Noise(fh2P * 150.0) * 0.45, 0.5, fh2Seam);
-		float fh2Cover = saturate(fh2DirtMask * 1.35 + 0.12) * saturate(alphaDirtAmount.y - 2.0);
+		float fh2Up = smoothstep(0.45, 0.85, iTexCoord1.y * rsqrt(max(dot(iTexCoord1.xyz, iTexCoord1.xyz), 1e-12)));
+		float fh2Body = lerp(lerp(0.40, 0.80, smoothstep(0.40, 0.75, fh2DirtUv.y)), 0.75, fh2Up) * smoothstep(0.28, 0.42, fh2DirtUv.y)
+			* lerp(0.55 + 0.9 * fh2Noise(fh2P * 9.0), 1.0, fh2Seam);
+		float fh2Cover = saturate(fh2DirtMask * 1.35 + 0.12 + fh2Body) * saturate(alphaDirtAmount.y - 2.0);
 		float fh2Dirt = saturate(fh2Cover * (0.35 + 1.3 * fh2N)) * 0.94;
 		float3 fh2Mud = float3(0.40, 0.30, 0.19) * (0.75 + 0.5 * fh2N) * (FH2_SUN * 0.17 + fh2Luma * 0.75);
 		oC0.xyz = sqrt(lerp(fh2Lin, fh2Mud, fh2Dirt));
