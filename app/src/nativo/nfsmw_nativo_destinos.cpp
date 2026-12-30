@@ -3075,6 +3075,19 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     ++version_rampa_;
   }
 
+  // The output's size for a front buffer the game says is ancho x alto: never bigger than the image. An image drawn
+  // above the guest's size (fh2_nativo_escala over 100) goes out at its own scale: cut to the guest's 1280x720, all the
+  // extra pixels were averaged away before the presenter saw them.
+  static std::pair<uint32_t, uint32_t> TamanoSalida(const Imagen& imagen, uint32_t ancho, uint32_t alto) {
+    if (ancho && imagen.ancho_guest && imagen.ancho > imagen.ancho_guest) {
+      ancho = uint32_t(uint64_t(ancho) * imagen.ancho / imagen.ancho_guest);
+    }
+    if (alto && imagen.alto_guest && imagen.alto > imagen.alto_guest) {
+      alto = uint32_t(uint64_t(alto) * imagen.alto / imagen.alto_guest);
+    }
+    return {std::min(ancho ? ancho : imagen.ancho, imagen.ancho), std::min(alto ? alto : imagen.alto, imagen.alto)};
+  }
+
   bool Presentar(rex::ui::Presenter* presentador, const TexturaSwap& swap, uint32_t ancho,
                  uint32_t alto) override {
     // present_hdr: this frame's copy of the scene before the HUD, if there is one, for the output's HUD mask; the
@@ -3415,8 +3428,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       return false;
     }
     Resuelta& resuelta = it->second;
-    const uint32_t w = std::min(ancho ? ancho : resuelta.imagen.ancho, resuelta.imagen.ancho);
-    const uint32_t h = std::min(alto ? alto : resuelta.imagen.alto, resuelta.imagen.alto);
+    const auto [w, h] = TamanoSalida(resuelta.imagen, ancho, alto);
     bool pintado = false;
     // How much of RefreshGuestOutput belongs to the SDK (before and after the callback) and how much to
     // PintarSalida.
@@ -5064,8 +5076,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       // Same computation as Presentar: the output has the texture's size (exact variant) and the copy
       // covers it.
       const Imagen& textura = r->second.imagen;
-      const uint32_t w = std::min(ancho ? ancho : textura.ancho, textura.ancho);
-      const uint32_t h = std::min(alto ? alto : textura.alto, textura.alto);
+      const auto [w, h] = TamanoSalida(textura, ancho, alto);
       puede = w == textura.ancho && h == textura.alto && p->second.copia.extent.width == w &&
               p->second.copia.extent.height == h;
     }
