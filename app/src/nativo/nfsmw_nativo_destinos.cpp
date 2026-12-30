@@ -39,6 +39,10 @@
 #include "nfsmw_ajustes_graficos.h"
 #if defined(FH2_RECOMP)
 #include "../fh2_fotos.h"  // the photo mode's photos, exported
+#include "../fh2_gpu_perdida.h"  // VK_ERROR_DEVICE_LOST: tells the player and stops
+#define FH2_COMPROBAR_GPU(resultado, donde) Fh2ComprobarGpu(int32_t(resultado), donde)
+#else
+#define FH2_COMPROBAR_GPU(resultado, donde) (void)(resultado)
 #endif
 
 #include <rex/cvar.h>
@@ -7446,7 +7450,7 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       return;
     }
     const auto antes_espera = std::chrono::steady_clock::now();
-    dfn_.vkWaitForFences(device_, 1, &ranura.fence, VK_TRUE, UINT64_MAX);
+    FH2_COMPROBAR_GPU(dfn_.vkWaitForFences(device_, 1, &ranura.fence, VK_TRUE, UINT64_MAX), "la espera del fotograma");
     ns_esperas_gpu_ += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
                                     std::chrono::steady_clock::now() - antes_espera)
                                     .count());
@@ -7699,7 +7703,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
         const auto antes_candado = std::chrono::steady_clock::now();  // "C2: presentar" report
         const auto cola = dispositivo_->AcquireQueue(familia_, 0);
         const auto antes_envio = std::chrono::steady_clock::now();
-        if (dfn_.vkQueueSubmit(cola.queue(), 1, &envio, ranuras_[ranura_].fence) != VK_SUCCESS) {
+        const VkResult enviado = dfn_.vkQueueSubmit(cola.queue(), 1, &envio, ranuras_[ranura_].fence);
+        FH2_COMPROBAR_GPU(enviado, "el envio del fotograma");
+        if (enviado != VK_SUCCESS) {
           return false;
         }
         ns_candado_trabajo_ += Ns(antes_candado, antes_envio);
@@ -7762,7 +7768,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       const auto antes_candado = std::chrono::steady_clock::now();
       const auto cola = dispositivo_->AcquireQueue(familia_, 0);
       const auto antes_envio = std::chrono::steady_clock::now();
-      if (dfn_.vkQueueSubmit(cola.queue(), 1, &envio, VK_NULL_HANDLE) != VK_SUCCESS) {
+      const VkResult enviado = dfn_.vkQueueSubmit(cola.queue(), 1, &envio, VK_NULL_HANDLE);
+      FH2_COMPROBAR_GPU(enviado, "un envio parcial");
+      if (enviado != VK_SUCCESS) {
         return false;
       }
       ns_candado_parcial_ += Ns(antes_candado, antes_envio);
@@ -8564,7 +8572,8 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     const uint32_t s = salida_sin_espera_ ? (salida_actual_ + 1) % kRanurasSalida : 0;
     if (salidas_pendientes_[s]) {
       const auto antes_espera = std::chrono::steady_clock::now();  // "C2: presentar" report
-      dfn_.vkWaitForFences(device_, 1, &fences_salida_[s], VK_TRUE, UINT64_MAX);
+      FH2_COMPROBAR_GPU(dfn_.vkWaitForFences(device_, 1, &fences_salida_[s], VK_TRUE, UINT64_MAX),
+                        "la espera de la salida");
       ns_espera_salida_ += Ns(antes_espera, std::chrono::steady_clock::now());
       ++esperas_salida_;
       dfn_.vkResetFences(device_, 1, &fences_salida_[s]);
@@ -8756,7 +8765,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
       const auto antes_candado = std::chrono::steady_clock::now();  // "C2: presentar" report
       const auto cola = dispositivo_->AcquireQueue(familia_, 0);
       const auto antes_envio = std::chrono::steady_clock::now();
-      if (dfn_.vkQueueSubmit(cola.queue(), 1, &envio, fences_salida_[s]) != VK_SUCCESS) {
+      const VkResult enviado = dfn_.vkQueueSubmit(cola.queue(), 1, &envio, fences_salida_[s]);
+      FH2_COMPROBAR_GPU(enviado, "el envio de la salida");
+      if (enviado != VK_SUCCESS) {
         return false;
       }
       ns_candado_salida_ += Ns(antes_candado, antes_envio);

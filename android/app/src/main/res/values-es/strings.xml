@@ -462,4 +462,8 @@
     <string name="copy_the_game_title">¿Copiar el juego?</string>
     <string name="copy_the_game_message">Android no deja que la app lea esta carpeta directamente, así que habría que copiar el juego a Almacenamiento interno/%1$s: 7,3 GB, lo que puede tardar bastante.\n\nPara no copiar: mueve la carpeta al almacenamiento interno o a la tarjeta de memoria y elígela allí (en el selector, menú ☰ → nombre del dispositivo).</string>
     <string name="copy_the_game">Copiar</string>
+    <string name="video_driver_failed">El driver de vídeo falló</string>
+    <string name="video_driver_failed_imported">El driver de vídeo %1$s dejó de responder y el juego no puede continuar. Se pierde lo ocurrido desde el último guardado automático.\n\nCambia el driver: usa el del sistema, o elige otro en Rendimiento, y abre el juego de nuevo.</string>
+    <string name="video_driver_failed_system">El driver de vídeo del dispositivo dejó de responder y el juego no puede continuar. Se pierde lo ocurrido desde el último guardado automático.\n\nAbre el juego de nuevo. Si sigue pasando, cambia el driver en Rendimiento (solo en GPU Adreno) o baja las opciones gráficas.</string>
+    <string name="use_the_system_driver">Usar el driver del sistema</string>
 </resources>

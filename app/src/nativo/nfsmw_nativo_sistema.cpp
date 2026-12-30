@@ -35,6 +35,9 @@
 #include "nfsmw_nativo_destinos.h"
 #include "nfsmw_nativo_ganchos.h"
 #include "nfsmw_nativo_shaders.h"
+#if defined(FH2_RECOMP)
+#include "../fh2_gpu_perdida.h"
+#endif
 
 #include <rex/cvar.h>
 #include <rex/filesystem.h>
@@ -799,7 +802,13 @@ class SistemaGraficoNativo final : public rex::system::IGraphicsSystem {
         return X_STATUS_UNSUCCESSFUL;
       }
     }
+#if defined(FH2_RECOMP)
+    auto crear = [this]() {
+      presenter_ = provider_->CreatePresenter([](bool, bool) { Fh2AvisarGpuPerdida("el presentador"); });
+    };
+#else
     auto crear = [this]() { presenter_ = provider_->CreatePresenter(); };
+#endif
     if (app_context_) {
       app_context_->CallInUIThreadSynchronous(crear);
     } else {

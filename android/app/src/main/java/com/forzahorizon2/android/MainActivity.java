@@ -204,6 +204,7 @@ public final class MainActivity extends AppCompatActivity {
             CarModSetup.resume(this);
         }
         showCarPack();
+        GpuLoss.showPending(this, () -> rebuildPage(PERFORMANCE));
     }
 
     @Override
