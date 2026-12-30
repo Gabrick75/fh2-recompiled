@@ -109,7 +109,8 @@ public final class MainActivity extends AppCompatActivity {
                 View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         setContentView(buildScreen(state == null ? HOME : state.getInt(STATE_PAGE, HOME)));
         prepareGameFolder();
-        startBenchIfAsked(getIntent());
+        // Not when Android brings the launcher back after the game's process ended: the same test would start again.
+        if (state == null) startBenchIfAsked(getIntent());
     }
 
     @Override
