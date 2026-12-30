@@ -211,6 +211,10 @@ REXCVAR_DEFINE_INT32(nfsmw_nativo_huellas_kb_fotograma, 6144, "NFSMW",
                      "seguidas como mucho). Reparte las comprobaciones que coincidian en el mismo fotograma. "
                      "0 = sin limite, como antes");
 
+REXCVAR_DEFINE_BOOL(fh2_nativo_diag_hud_texturas, false, "FH2",
+                    "Diagnostic: log the textures the HUD's draws sample (address, format, size, whether a resolved "
+                    "texture answers it and a hash of the content)");
+
 /*
  * Sampled recheck of stable textures. See PrepararTextura and HuellaMuestra.
  * Enabled by default: its guard verifies itself and switches off at the first mismatch.
@@ -3904,6 +3908,11 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     if (composicion_sin_desenfoque) {
       contexto_->LecturasDeProfundidadMuertas(false);
     }
+#if defined(FH2_RECOMP)
+    if (REXCVAR_GET(fh2_nativo_diag_hud_texturas) && ps) {
+      Fh2DiagHudTexturas(r, *ps);
+    }
+#endif
     /*
      * nfsmw_nativo_sombra_minimo. If this draw samples the shadow map texture with cars (the game's
      * textura[0], 086AE000) and C2 holds it with only the cars, its pair (the world map) goes in the 3D
@@ -11130,6 +11139,59 @@ class DibujosVulkanImpl final : public DibujosVulkan {
     return &entrada_;
   }
 
+#if defined(FH2_RECOMP)
+  // fh2_nativo_diag_hud_texturas: the textures of the HUD's draws (the view of Fh2HdrFotoAntesDelHud), a line for each
+  // address, shape, source and content; up to 6 contents for each address and shape.
+  template <typename Pixel>
+  void Fh2DiagHudTexturas(const uint32_t* r, const Pixel& ps) {
+    static uint32_t base_composicion = ~0u;
+    const uint32_t info_color = r[gr::XE_GPU_REG_RB_COLOR_INFO];
+    const uint32_t formato_color = (info_color >> 16) & 0xF;
+    if (formato_color == 2) {
+      base_composicion = info_color & 0xFFF;
+    }
+    if (formato_color != 10 || (info_color & 0xFFF) != base_composicion) {
+      return;
+    }
+    static std::unordered_map<uint64_t, std::vector<uint64_t>> vistas;
+    static uint32_t lineas = 0;
+    for (const SamplerShader& sampler : ps.samplers) {
+      if (sampler.registro >= 16 || lineas >= 3000) {
+        continue;
+      }
+      const uint32_t* f = r + kRegFetch + uint32_t(sampler.registro) * 6;
+      FormatoTextura tf;
+      if ((f[0] & 0x3) != uint32_t(xenos::FetchConstantType::kTexture) || !FormatoTexturaDe(f[1] & 0x3F, tf)) {
+        continue;
+      }
+      const uint32_t base = f[1] & 0x1FFFF000;
+      const uint32_t ancho = (f[2] & 0x1FFF) + 1, alto = ((f[2] >> 13) & 0x1FFF) + 1;
+      const uint64_t bytes = uint64_t((ancho + tf.bloque - 1) / tf.bloque) * ((alto + tf.bloque - 1) / tf.bloque) *
+                             tf.bytes;
+      if (!base || base + bytes > 0x20000000) {
+        continue;
+      }
+      const bool resuelta = contexto_->TexturaResuelta(base) != nullptr;
+      const uint8_t* const datos = memoria_->TranslatePhysical(base);
+      const uint64_t contenido = XXH3_64bits(datos, size_t(std::min<uint64_t>(bytes, 4096))) ^ (resuelta ? 1 : 0);
+      const uint32_t forma[4] = {base, f[1] & 0x3F, f[2], 0};
+      std::vector<uint64_t>& contenidos = vistas[XXH3_64bits(forma, sizeof(forma))];
+      if (contenidos.size() >= 6 || std::find(contenidos.begin(), contenidos.end(), contenido) != contenidos.end()) {
+        continue;
+      }
+      contenidos.push_back(contenido);
+      ++lineas;
+      std::string muestra;
+      for (uint64_t i = 0, d = (bytes / 2) & ~uint64_t(15); i < 16 && d + i < bytes; ++i) {
+        muestra += fmt::format("{:02X}", datos[d + i]);
+      }
+      REXLOG_INFO("[fh2 nativo] hud PS n{} s{}: {:08X} formato {} {}x{} mips {:08X} {} huella {:016X} centro {}", ps.numero,
+                  sampler.registro, base, f[1] & 0x3F, ancho, alto, ((f[5] >> 12) & 0x1FFFF) << 12,
+                  resuelta ? "RESUELTA" : "memoria", contenido, muestra);
+    }
+  }
+#endif
+
   // Texture of a fetch constant: heap slot and, if it has to be uploaded, it is left in texturas_a_subir_
   // with its data already prepared. Base level of 2D textures and cubemaps.
   void PrepararTextura(const uint32_t* f, uint32_t& ranura, uint32_t& monton,
@@ -11214,6 +11276,17 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                     "imagen {}", base, f[1] & 0x3F, (f[2] & 0x1FFF) + 1, ((f[2] >> 13) & 0x1FFF) + 1,
                     ps_encuadre_diag_, r ? "si" : "NO", r ? r->ancho : 0, r ? r->alto : 0, r ? int(r->formato) : 0,
                     r ? static_cast<const void*>(r->imagen) : nullptr);
+      }
+#endif
+#if defined(FH2_RECOMP)
+      {
+        FormatoTextura tf_fetch;
+        if (!unidimensional && FormatoTexturaDe(f[1] & 0x3F, tf_fetch)) {
+          const uint32_t bx = ((f[2] & 0x1FFF) + tf_fetch.bloque) / tf_fetch.bloque;
+          const uint32_t by = (((f[2] >> 13) & 0x1FFF) + tf_fetch.bloque) / tf_fetch.bloque;
+          contexto_->Fh2ComprobarResuelta(base & 0x1FFFFFFF, f[1] & 0x3F, tf_fetch.bloque > 1,
+                                          uint64_t(bx) * by * tf_fetch.bytes);
+        }
       }
 #endif
       const ImagenNativa* resuelta_fh2 = contexto_->TexturaResuelta(base & 0x1FFFFFFF);
@@ -11415,6 +11488,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       std::array<const ImagenNativa*, 6> caras{};
       bool resueltas = true;
       for (uint32_t c = 0; c < 6 && resueltas; ++c) {
+#if defined(FH2_RECOMP)
+        contexto_->Fh2ComprobarResuelta(uint32_t((uint64_t(base) + c * zancada_cara) & 0x1FFFFFFF), formato,
+                                        tf.bloque > 1, uint64_t(bloques_x) * bloques_y * tf.bytes);
+#endif
         caras[c] = contexto_->TexturaResuelta(
             uint32_t((uint64_t(base) + c * zancada_cara) & 0x1FFFFFFF));
 #if defined(FH2_RECOMP)

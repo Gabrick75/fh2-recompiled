@@ -209,6 +209,11 @@ class ContextoDestinos {
   }
   // Texture resolved by C2 at that physical address, or nullptr.
   virtual const ImagenNativa* TexturaResuelta(uint32_t direccion) = 0;
+  // Before TexturaResuelta, with the fetch's guest format, whether it is block compressed, and the bytes its base
+  // level takes at least: drops the resolved texture if the game has loaded another one over it
+  // (fh2_nativo_resueltas_pisadas).
+  virtual void Fh2ComprobarResuelta(uint32_t /*direccion*/, uint32_t /*formato*/, bool /*comprimida*/,
+                                    uint64_t /*bytes*/) {}
   // FH2: a depth resolve seen as 8_8_8_8 (raw depth and stencil bits), or nullptr.
   virtual const ImagenNativa* Fh2ProfundidadEmpaquetada(uint32_t direccion) { (void)direccion; return nullptr; }
   // FH2 (fh2_nativo_variantes): a resolved texture of exactly that size kept aside for the address, or nullptr.
