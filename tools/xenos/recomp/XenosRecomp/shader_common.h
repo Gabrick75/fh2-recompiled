@@ -743,7 +743,10 @@ float alphaTestValue(float alpha, float2 position)
 
 float4 cube(float4 value, inout CubeMapData cubeMapData)
 {
-    uint index = cubeMapData.cubeMapIndex;
+    // FH2: no shader has more than two cube(), but the one that filters the showroom's specular cube map calls it inside a
+    // 64-step loop: the index went past the arrays. Mali then wrote an invalid cube map, and the wheels and the
+    // coloured paint glowed.
+    uint index = cubeMapData.cubeMapIndex & 1u;
     cubeMapData.cubeMapDirections[index] = value.xyz;
 #ifndef FH2_SOMBREADOR_VERTICES
     cubeMapData.cubeMapDdx[index] = ddx(value.xyz);

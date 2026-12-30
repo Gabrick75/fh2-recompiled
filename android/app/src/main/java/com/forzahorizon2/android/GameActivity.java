@@ -146,6 +146,7 @@ public final class GameActivity extends SDLActivity
         super.onCreate(state);
         updateBluetoothAudio();
         GamePhotos.start(this);
+        GpuLoss.start(this);
         getSystemService(AudioManager.class).registerAudioDeviceCallback(audioDevices, clock);
         useWholeScreen();
         hideSystemBars();

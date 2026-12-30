@@ -464,4 +464,8 @@
     <string name="copy_the_game_title">Copy the game?</string>
     <string name="copy_the_game_message">Android does not let the app read this folder directly, so the game would have to be copied to Internal storage/%1$s: 7.3 GB, which can take a long time.\n\nWithout copying: move the folder to the internal storage or the memory card, and choose it there (in the picker, menu ☰ → the device\'s name).</string>
     <string name="copy_the_game">Copy</string>
+    <string name="video_driver_failed">The video driver failed</string>
+    <string name="video_driver_failed_imported">The video driver %1$s stopped responding and the game cannot continue. Anything since the last autosave is lost.\n\nChange the driver: use the system one, or choose another in Performance, and open the game again.</string>
+    <string name="video_driver_failed_system">This device\'s video driver stopped responding and the game cannot continue. Anything since the last autosave is lost.\n\nOpen the game again. If it keeps happening, change the driver in Performance (Adreno GPUs only) or lower the graphics options.</string>
+    <string name="use_the_system_driver">Use the system driver</string>
 </resources>

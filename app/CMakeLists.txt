@@ -46,6 +46,8 @@ set(FH2_SOURCES
     src/fh2_hack.cpp
     # The main view's aspect ratio (sub_823F2290): call-site log and a test factor (cvars fh2_tela_*).
     src/fh2_tela.cpp
+    # The notice when the video driver loses the GPU (VK_ERROR_DEVICE_LOST).
+    src/fh2_gpu_perdida.cpp
     # The mouse turns the driving cameras and leaves them there.
     src/fh2_camera_mouse.cpp
     # Native renderer (cvar fh2_renderizador = nativo): NFSMW Android Evolved's, built for FH2 with FH2_RECOMP
