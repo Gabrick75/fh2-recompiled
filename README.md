@@ -63,7 +63,8 @@ rate on phones.
 
 What this project adds on top of the SDK:
 
-- An Android launcher: emulated or native renderer, render resolution in percent, MSAA/FXAA, anisotropic
+- An Android launcher: emulated or native renderer, render resolution in percent (up to 300 %, 3840x2160, with the
+  native renderer), color profiles, MSAA/FXAA, anisotropic
   filtering, shadow quality (native), world detail (grass, objects, reflections, shadow distance and crowd from
   0.25x to 4x of the Xbox 360's, all but objects also off; grass, and shadows and crowd off, with the native
   renderer), traffic (none to 16x), scaling to the screen (bilinear, SGSR 1, FSR 1.0 or CAS), FPS limit (24 to
@@ -71,8 +72,9 @@ What this project adds on top of the SDK:
 - A keyboard and a mouse as a controller, found on their own like a gamepad: the game reads them as an Xbox 360
   pad, with a racing layout, the mouse turning the camera and every key rebindable in game.
 - Mods, all off by default and never written over the game's files: new cars (installs the community's Forza
-  Horizon 2 XE, more than 100 cars, from its own page), Xbox One Lighting and endless credits.
-- The game played straight from its disc image (.iso): no extraction needed.
+  Horizon 2 XE, more than 100 cars, from its own page), Xbox One Lighting, dirt that stays on the cars, full motion
+  blur and endless credits.
+- The game played straight from its disc image (.iso) or from the folder you choose: no extraction or copy needed.
 - Custom Vulkan drivers (Turnip, Qualcomm packages) loaded through libadrenotools, with a Vulkan test before use.
 - An achievements page that lists the game's achievements, unlocked ones in color with their date, and a small
   unlock notification in game.
