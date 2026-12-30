@@ -11216,6 +11216,17 @@ class DibujosVulkanImpl final : public DibujosVulkan {
                     r ? static_cast<const void*>(r->imagen) : nullptr);
       }
 #endif
+#if defined(FH2_RECOMP)
+      {
+        FormatoTextura tf_fetch;
+        if (!unidimensional && FormatoTexturaDe(f[1] & 0x3F, tf_fetch)) {
+          const uint32_t bx = ((f[2] & 0x1FFF) + tf_fetch.bloque) / tf_fetch.bloque;
+          const uint32_t by = (((f[2] >> 13) & 0x1FFF) + tf_fetch.bloque) / tf_fetch.bloque;
+          contexto_->Fh2ComprobarResuelta(base & 0x1FFFFFFF, f[1] & 0x3F, tf_fetch.bloque > 1,
+                                          uint64_t(bx) * by * tf_fetch.bytes);
+        }
+      }
+#endif
       const ImagenNativa* resuelta_fh2 = contexto_->TexturaResuelta(base & 0x1FFFFFFF);
 #if defined(FH2_RECOMP)
       // The address holds another shape than the fetch asks for: the texture of that shape resolved there last (the
@@ -11415,6 +11426,10 @@ class DibujosVulkanImpl final : public DibujosVulkan {
       std::array<const ImagenNativa*, 6> caras{};
       bool resueltas = true;
       for (uint32_t c = 0; c < 6 && resueltas; ++c) {
+#if defined(FH2_RECOMP)
+        contexto_->Fh2ComprobarResuelta(uint32_t((uint64_t(base) + c * zancada_cara) & 0x1FFFFFFF), formato,
+                                        tf.bloque > 1, uint64_t(bloques_x) * bloques_y * tf.bytes);
+#endif
         caras[c] = contexto_->TexturaResuelta(
             uint32_t((uint64_t(base) + c * zancada_cara) & 0x1FFFFFFF));
 #if defined(FH2_RECOMP)

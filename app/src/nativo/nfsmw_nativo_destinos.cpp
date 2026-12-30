@@ -79,6 +79,12 @@ extern "C" void RexSwitchPerfTiron(uint64_t inicio, uint64_t fin);
 #include <unordered_set>
 #include <vector>
 
+// As in nfsmw_nativo_dibujos.cpp (its comment tells why).
+#undef XXH_FORCE_MEMORY_ACCESS
+#define XXH_FORCE_MEMORY_ACCESS 0
+#define XXH_INLINE_ALL
+#include <xxhash.h>
+
 #if defined(FH2_RECOMP)
 // Frames per second and milliseconds per frame of the native renderer (the Swaps it presents), for the Android
 // overlay; -1 until the first half second.
@@ -785,6 +791,13 @@ REXCVAR_DEFINE_BOOL(fh2_nativo_leer_resueltas_sueltas, true, "FH2",
                     "One-off resolves of 256 KiB or more (new or not resolved for 120 frames) are read back to guest "
                     "memory: the game compresses the car photos of My Cars from there with the CPU. Without it the "
                     "saved photos come out striped or show other images");
+// A resolved texture answered every fetch of its address for the rest of the session. The game frees that memory and
+// loads ordinary textures there (the icons of the minimap): those were then drawn with the old resolved image, black
+// rectangles, until the game was closed. Rare, and in a different place each time, as it depends on the addresses.
+REXCVAR_DEFINE_BOOL(fh2_nativo_resueltas_pisadas, true, "FH2",
+                    "Native renderer: a resolved texture whose memory the game has written since is no longer used, "
+                    "and the address is read from memory again. Without it, textures loaded where a resolve used to be "
+                    "show the old image (black icons on the map)");
 REXCVAR_DEFINE_BOOL(fh2_nativo_leer_tablas_fijo16, true, "FH2",
                     "Small tables computed in a 16_16 / 16_16_16_16 target and resolved to a 16_16_16_16_FLOAT texture "
                     "(256 KiB at most) are read back to guest memory every time: the dealer's car light, which the "
@@ -941,6 +954,18 @@ struct Resuelta {
   // map because TexturaResuelta is on the hot path (one call per texture and draw, ~8,000 per frame) and the
   // lookup of the resolved texture is done anyway.
   uint64_t lecturas = 0;
+#if defined(FH2_RECOMP)
+  // fh2_nativo_resueltas_pisadas. Hashes of the guest memory under the texture, in blocks of kFh2BytesTrozo, taken when
+  // it was resolved: this renderer leaves resolves on the GPU, so a change there is the game's own write.
+  static constexpr uint32_t kFh2Trozos = 16;
+  static constexpr uint64_t kFh2BytesTrozo = 4096;
+  std::array<uint64_t, kFh2Trozos> fh2_trozos{};
+  uint32_t fh2_n_trozos = 0;                // 0 = not taken
+  uint32_t fh2_bytes = 0;                   // guest bytes of the texture
+  uint64_t fh2_ultima = 0;                  // frame of the last resolve
+  uint64_t fh2_comprobada = UINT64_MAX;     // frame of the last check
+  bool fh2_pisada = false;                  // the game wrote over it: not used until it is resolved again
+#endif
 };
 
 // C2 report of readbacks per render target (base and size) and cadence of nfsmw_nativo_lecturas_cada.
@@ -2359,6 +2384,10 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
                                    (info_destino >> 24) & 0x1, formato_host_copia);
         base_resuelta = base & 0x1FFFFFFF;
         if (resuelta) {
+#if defined(FH2_RECOMP)
+          Fh2ApuntarResuelta(base_resuelta, *resuelta, (uint64_t(pitch_destino) * alto_destino) << bytes_log2_copia,
+                             base == reg.rb_copy_dest_base);
+#endif
           AnotarCopia(base & 0x1FFFFFFF, pitch_destino, alto_destino, dibujos_antes);
           if (compuesta_hay_ || compuesta_caducada_ != 0) {  // nfsmw_nativo_compuesta_perezosa
             CompuestaAntesDeEscribirTextura(base & 0x1FFFFFFF, x0 == 0 && y0 == 0 &&
@@ -2871,6 +2900,10 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     if (!resuelta || !Grabar()) {
       return;
     }
+#if defined(FH2_RECOMP)
+    Fh2ApuntarResuelta(base & 0x1FFFFFFF, *resuelta, uint64_t(pitch_destino) * alto_destino * 4,
+                       base == reg.rb_copy_dest_base);
+#endif
     if (ancho_resuelta != pitch_destino) {
       // The shaders take 1/size from the guest's size (their texel fetches are in guest texels).
       resuelta->imagen.ancho_guest = pitch_destino;
@@ -4340,6 +4373,97 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
   }
 #endif
 
+#if defined(FH2_RECOMP)
+  // --- fh2_nativo_resueltas_pisadas ---
+  void Fh2TomarHuellas(uint32_t direccion, Resuelta& r) {
+    const uint64_t fin = std::min<uint64_t>(uint64_t(direccion) + r.fh2_bytes, 0x20000000);
+    r.fh2_n_trozos = 0;
+    for (uint64_t d = direccion; r.fh2_n_trozos < Resuelta::kFh2Trozos && d + Resuelta::kFh2BytesTrozo <= fin;
+         d += Resuelta::kFh2BytesTrozo) {
+      r.fh2_trozos[r.fh2_n_trozos++] =
+          XXH3_64bits(memoria_->TranslatePhysical(uint32_t(d)), size_t(Resuelta::kFh2BytesTrozo));
+    }
+  }
+
+  // After every resolve. Textures resolved every frame keep the hashes of their first time: the memory is only read
+  // when the address is new or had been left alone. "entera": the address is the start of the game's allocation; the
+  // other ones are pieces inside it, and only their first block is sure to be there.
+  void Fh2ApuntarResuelta(uint32_t direccion, Resuelta& r, uint64_t bytes, bool entera) {
+    if (!REXCVAR_GET(fh2_nativo_resueltas_pisadas)) {
+      return;
+    }
+    const uint32_t bytes_guest = uint32_t(std::min<uint64_t>(entera ? bytes : std::min<uint64_t>(bytes, 4096), 1u << 30));
+    const bool tomar = r.fh2_pisada || !r.fh2_n_trozos || r.fh2_bytes != bytes_guest ||
+                       presentados_ - r.fh2_ultima >= kFh2QuietaFotogramas;
+    if (r.fh2_pisada) {
+      r.fh2_pisada = false;
+      if (dibujos_) {
+        dibujos_->InvalidarTexturas();  // the address is the resolved texture's again
+      }
+    }
+    r.fh2_ultima = presentados_;
+    if (tomar) {
+      r.fh2_bytes = bytes_guest;
+      Fh2TomarHuellas(direccion, r);
+    }
+  }
+
+  // This renderer's own write (a read-back) is not the game's.
+  void Fh2MemoriaEscrita(uint32_t direccion) {
+    if (const auto it = resueltas_.find(direccion); it != resueltas_.end() && it->second.fh2_n_trozos) {
+      Fh2TomarHuellas(direccion, it->second);
+    }
+    for (auto& [clave, variante] : fh2_variantes_) {
+      if ((clave >> 32) == direccion) {
+        variante.fh2_n_trozos = 0;  // taken again when that shape comes back
+      }
+    }
+  }
+
+  static bool Fh2Formato64Bits(uint32_t formato) {
+    return formato == 26 || formato == 29 || formato == 32 || formato == 34 || formato == 35 || formato == 37 ||
+           formato == 38;
+  }
+
+  void Fh2ComprobarResuelta(uint32_t direccion, uint32_t formato, bool comprimida, uint64_t bytes) override {
+    if (!REXCVAR_GET(fh2_nativo_resueltas_pisadas)) {
+      return;
+    }
+    const auto it = resueltas_.find(direccion);
+    if (it == resueltas_.end() || it->second.fh2_pisada) {
+      return;
+    }
+    Resuelta& r = it->second;
+    // A resolve never writes a compressed format. It can only stand for one with a block's 8 or 16 bytes as a texel.
+    bool pisada = comprimida && !Fh2Formato64Bits(r.formato_guest);
+    if (!pisada) {
+      if (presentados_ - r.fh2_ultima < kFh2QuietaFotogramas || r.fh2_comprobada == presentados_) {
+        return;
+      }
+      r.fh2_comprobada = presentados_;
+      // Only what this fetch covers: the rest of the old allocation may not be the game's any more.
+      const uint32_t n = uint32_t(std::min<uint64_t>(r.fh2_n_trozos, bytes / Resuelta::kFh2BytesTrozo));
+      for (uint32_t i = 0; i < n && !pisada; ++i) {
+        pisada = XXH3_64bits(memoria_->TranslatePhysical(uint32_t(direccion + i * Resuelta::kFh2BytesTrozo)),
+                             size_t(Resuelta::kFh2BytesTrozo)) != r.fh2_trozos[i];
+      }
+      if (!pisada) {
+        return;
+      }
+    }
+    r.fh2_pisada = true;
+    if (fh2_pisadas_++ < 64) {
+      REXLOG_INFO("[fh2 nativo] textura resuelta pisada {:08X}: {}x{} formato {}, resuelta hace {} fotogramas; el juego "
+                  "pide ahi una de formato {} y {} bytes{}: se lee de la memoria ({} hasta ahora)",
+                  direccion, r.imagen.ancho, r.imagen.alto, r.formato_guest, presentados_ - r.fh2_ultima, formato, bytes,
+                  comprimida ? " (comprimida)" : "", fh2_pisadas_);
+    }
+  }
+
+  static constexpr uint64_t kFh2QuietaFotogramas = 2;  // resolved this frame or the last one: still in use
+  uint64_t fh2_pisadas_ = 0;
+#endif
+
   const ImagenNativa* TexturaResuelta(uint32_t direccion) override {
     const auto it = resueltas_.find(direccion);
     // Watchdog of nfsmw_nativo_restaurar_por_intercambio. This is the only door through which draws reach a
@@ -4352,6 +4476,11 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     if (it == resueltas_.end()) {
       return nullptr;
     }
+#if defined(FH2_RECOMP)
+    if (it->second.fh2_pisada) {
+      return nullptr;  // fh2_nativo_resueltas_pisadas
+    }
+#endif
     // And how many times each address is requested, for the per-render-target copy report. A resolved
     // texture that is copied every frame and never requested is a copy that is not needed. It is a ++ on the
     // entry that has already been looked up: it costs nothing even though this is called thousands of times
@@ -8457,6 +8586,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
 #endif
       if (p.bytes_texel == 8) {
         EscribirLectura64(p, lectura);
+#if defined(FH2_RECOMP)
+        Fh2MemoriaEscrita(p.base & 0x1FFFFFFF);
+#endif
         continue;
       }
       const bool intercambio = (p.info >> 24) & 0x1;
@@ -8499,6 +8631,9 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
           d[3] = t3;
         }
       }
+#if defined(FH2_RECOMP)
+      Fh2MemoriaEscrita(uint32_t(base));
+#endif
     }
     lecturas.clear();
     ns_escribir_lecturas_ += uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
