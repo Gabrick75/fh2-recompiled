@@ -385,18 +385,30 @@ final class GameOptions {
                 Math.max(2, Math.round(viewHeight * percent / 200f) * 2)};
     }
 
-    /** The typed render scale, 1 to 100 percent (100 when the stored text is not a number). */
-    static int renderScalePercent(Context context) {
+    /** The native renderer's largest scale (fh2_nativo_escala): 300 % of 1280x720, 3840x2160. */
+    static final int NATIVE_SCALE_MAX = 300;
+
+    private static int typedScalePercent(Context context) {
         try {
-            return Math.max(1, Math.min(100, Integer.parseInt(get(context, RENDER_SCALE).trim())));
+            return Integer.parseInt(get(context, RENDER_SCALE).trim());
         } catch (NumberFormatException e) {
             return 100;
         }
     }
 
-    /** The render scale of the native renderer: the typed percent, 12 (160x90) to 100. */
+    /** The typed render scale, 1 to 100 percent: the emulated renderer has nothing above the original size. */
+    static int renderScalePercent(Context context) {
+        return Math.max(1, Math.min(100, typedScalePercent(context)));
+    }
+
+    /** The render scale of the native renderer: the typed percent, 12 (160x90) to 300 (3840x2160). */
     static int nativeRenderScalePercent(Context context) {
-        return Math.max(12, renderScalePercent(context));
+        return Math.max(12, Math.min(NATIVE_SCALE_MAX, typedScalePercent(context)));
+    }
+
+    /** The width the native renderer draws at, as Fh2Escalar rounds it (nfsmw_nativo_destinos.cpp). */
+    static int nativeRenderWidth(int percent) {
+        return percent == 100 ? 1280 : ((1280 * percent / 100) + 15) & ~15;
     }
 
     /**
@@ -423,8 +435,12 @@ final class GameOptions {
         return preset > 0 ? preset : renderScalePercent(context);
     }
 
-    /** The native scale above, with an FSR preset winning over the typed scale when one is on. */
+    /**
+     * The native scale above, with an FSR preset winning over the typed scale when one is on. Not over a scale above
+     * 100 %: the presets only go down from the original size, and one would silently undo the choice.
+     */
     static int effectiveNativeRenderScalePercent(Context context) {
+        if (nativeRenderScalePercent(context) > 100) return nativeRenderScalePercent(context);
         int preset = fsrModeScalePercent(context);
         return preset > 0 ? Math.max(12, preset) : nativeRenderScalePercent(context);
     }
@@ -695,7 +711,8 @@ final class GameOptions {
             // NFSMW Android Evolved's renderer built for FH2 (app/src/nativo): the ring is drawn with translated
             // shaders, no EDRAM emulation. The emulated GPU's arguments below are then ignored; these are its own.
             args.add("--nfsmw_renderizador=nativo");
-            // The scene and post-processing render targets drawn smaller (12 to 100 %, any step; 12 is 160x90).
+            // The scene and post-processing render targets drawn smaller or bigger (12 to 300 %, any step; 12 is 160x90,
+            // 150 is 1920x1080, 300 is 3840x2160).
             args.add("--fh2_nativo_escala=" + effectiveNativeRenderScalePercent(context));
             // Its own FXAA on the output; MSAA 2x/4x on the 3D scene (fh2_nativo_msaa, off by default).
             args.add("--nfsmw_antialiasing=" + ("fxaa".equals(get(context, ANTI_ALIASING)) ? "fxaa" : "apagado"));

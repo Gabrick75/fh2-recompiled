@@ -1227,7 +1227,7 @@ public final class MainActivity extends AppCompatActivity {
 
     /**
      * Render resolution, as a percentage of the Xbox 360's 1280x720, with the size it really becomes. Emulated: in
-     * eighths (12.5 % steps, quarters with MSAA 4x); native: 12 (160x90) to 100, any value. refreshOut gets the refresh, for
+     * eighths (12.5 % steps, quarters with MSAA 4x); native: 12 (160x90) to 300 (3840x2160), any value. refreshOut gets the refresh, for
      * the anti-aliasing choice that changes the emulated rounding.
      */
     private final java.util.List<Runnable> fsrModeRefreshers = new java.util.ArrayList<>();
@@ -1270,8 +1270,10 @@ public final class MainActivity extends AppCompatActivity {
                         tr(R.string.quality), tr(R.string.balanced), tr(R.string.performance),
                         tr(R.string.ultra_performance)},
                 new String[] {"mega_quality", "ultra_quality", "quality", "balanced", "performance", "ultra_performance"});
-        Runnable refresh = () -> row.setVisibility(
-                "fsr".equals(GameOptions.get(this, GameOptions.SCALING)) ? View.VISIBLE : View.GONE);
+        // Above 100 % the native renderer keeps the typed scale (effectiveNativeRenderScalePercent): no preset to choose.
+        Runnable refresh = () -> row.setVisibility("fsr".equals(GameOptions.get(this, GameOptions.SCALING))
+                && !(GameOptions.nativeRenderer(this) && GameOptions.nativeRenderScalePercent(this) > 100)
+                ? View.VISIBLE : View.GONE);
         fsrModeRefreshers.add(refresh);
         refresh.run();
         return row;
@@ -1313,6 +1315,14 @@ public final class MainActivity extends AppCompatActivity {
                 box);
     }
 
+    /** The slider sticks to the known sizes (720p, 1080p, 1440p, 4K): one point is under a pixel of travel on a phone. */
+    private static int snapNativeScale(int percent) {
+        for (int size : new int[] {100, 150, 200, 300}) {
+            if (Math.abs(percent - size) <= 3) return size;
+        }
+        return percent;
+    }
+
     private LinearLayout renderScaleRow(boolean nativeRenderer, Runnable[] refreshOut) {
         LinearLayout box = ui.column();
         LinearLayout readout = new LinearLayout(this);
@@ -1326,7 +1336,7 @@ public final class MainActivity extends AppCompatActivity {
         box.addView(readout);
         Slider slider;
         if (nativeRenderer) {
-            slider = ui.slider(12, 100, 1, GameOptions.nativeRenderScalePercent(this));
+            slider = ui.slider(12, GameOptions.NATIVE_SCALE_MAX, 1, GameOptions.nativeRenderScalePercent(this));
         } else {
             slider = ui.slider(1, 8, 1, GameOptions.renderScaleEighths(GameOptions.renderScalePercent(this), false));
         }
@@ -1339,11 +1349,11 @@ public final class MainActivity extends AppCompatActivity {
         String comma = tr(R.string.text_2);
         Runnable show = () -> {
             if (nativeRenderer) {
-                // Same rounding as Fh2Escalar (nfsmw_nativo_destinos.cpp): the width in multiples of 16.
                 int value = GameOptions.nativeRenderScalePercent(this);
-                int width = value >= 100 ? 1280 : ((1280 * value / 100) + 15) & ~15;
+                int width = GameOptions.nativeRenderWidth(value);
                 percent.setText(value + " %");
-                size.setText(width + "×" + (width * 720 / 1280) + (value >= 100 ? original : ""));
+                size.setText(width + "×" + (width * 720 / 1280) + (value == 100 ? original : value == 150 ? " · Full HD"
+                        : value == 200 ? " · Quad HD" : value == 300 ? " · 4K" : ""));
                 return;
             }
             int eighths = GameOptions.renderScaleEighths(GameOptions.renderScalePercent(this), GameOptions.msaa4x(this));
@@ -1354,11 +1364,21 @@ public final class MainActivity extends AppCompatActivity {
         slider.addOnChangeListener((s, value, fromUser) -> {
             if (!fromUser) return;
             // Emulated: the eighth stored as the smallest whole percent that rounds back to it (13, 25, 38...).
-            int stored = nativeRenderer ? Math.round(value) : (Math.round(value) * 25 + 1) / 2;
+            int stored = nativeRenderer ? snapNativeScale(Math.round(value)) : (Math.round(value) * 25 + 1) / 2;
             GameOptions.set(this, GameOptions.RENDER_SCALE, String.valueOf(stored));
             if (!nativeRenderer) s.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
             show.run();
+            if (nativeRenderer) refreshFsrModeRows();
         });
+        if (nativeRenderer) {
+            slider.addOnSliderTouchListener(new Slider.OnSliderTouchListener() {
+                @Override public void onStartTrackingTouch(Slider s) {}
+
+                @Override public void onStopTrackingTouch(Slider s) {
+                    s.setValue(GameOptions.nativeRenderScalePercent(MainActivity.this));  // onto the size it stuck to
+                }
+            });
+        }
         show.run();
         if (refreshOut != null) refreshOut[0] = show;
         return ui.stackedRow(tr(R.string.render_resolution), nativeRenderer
