@@ -2100,8 +2100,10 @@ public final class MainActivity extends AppCompatActivity {
         lightingCredit.setText(credit);
         lightingCredit.setOnClickListener(v -> openLink("https://www.reddit.com/user/Miatazy/"));
         TextView carPackNote = ui.footer(tr(R.string.car_pack_footer));
-        carPackNote.setPadding(carPackNote.getPaddingLeft(), carPackNote.getPaddingTop(),
-                carPackNote.getPaddingRight(), dp(18));
+        TextView dirtNote = ui.footer(tr(R.string.car_dirt_footer));
+        for (TextView note : new TextView[] {carPackNote, dirtNote}) {
+            note.setPadding(note.getPaddingLeft(), note.getPaddingTop(), note.getPaddingRight(), dp(18));
+        }
         carPack = ui.toggleRow(tr(R.string.car_pack), tr(R.string.car_pack_description),
                 GameOptions.flag(this, GameOptions.CAR_PACK), this::setCarPack);
         carPackFolder = ui.actionRow(tr(R.string.car_mod_install), carPackDescription(), false, v -> carModTapped());
@@ -2124,6 +2126,10 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                 lightingCredit,
                 ui.group(carPack, carPackFolder),
                 carPackNote,
+                ui.group(ui.toggleRow(tr(R.string.car_dirt), tr(R.string.car_dirt_description),
+                        GameOptions.flag(this, GameOptions.CAR_DIRT),
+                        v -> GameOptions.flag(this, GameOptions.CAR_DIRT, v))),
+                dirtNote,
                 ui.group(ui.toggleRow(tr(R.string.full_blur), tr(R.string.full_blur_description),
                         GameOptions.flag(this, GameOptions.FULL_BLUR),
                         v -> GameOptions.flag(this, GameOptions.FULL_BLUR, v))));

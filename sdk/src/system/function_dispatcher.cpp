@@ -13,6 +13,9 @@
  *              role as a function dispatch table rather than a CPU emulator.
  */
 
+#include <cstring>
+#include <string>
+
 #include <rex/assert.h>
 #include <rex/dbg.h>
 #include <rex/logging.h>
@@ -34,7 +37,33 @@ FunctionDispatcher* GetBoundFunctionDispatcher() {
 
 }  // namespace
 
-static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* /*base*/) {
+static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
+  // Who called and on what: the object is usually in r3, and its first words tell which one it was.
+  const auto load = [base](uint32_t address, uint32_t& value) {
+    if (address < 0x10000 || address >= 0xE0000000u || (address & 3)) {
+      return false;
+    }
+    std::memcpy(&value, base + address, 4);
+    value = __builtin_bswap32(value);
+    return true;
+  };
+  REXLOG_ERROR("invalid call: lr 0x{:08X} r1 0x{:08X} r3 0x{:08X} r4 0x{:08X} r30 0x{:08X} r31 0x{:08X}",
+               uint32_t(ctx.lr), ctx.r1.u32, ctx.r3.u32, ctx.r4.u32, ctx.r30.u32, ctx.r31.u32);
+  std::string words, stack;
+  for (uint32_t i = 0, value = 0; i < 24 && load(ctx.r3.u32 + i * 4, value); ++i) {
+    words += fmt::format(" {:08X}", value);
+  }
+  uint32_t frame = ctx.r1.u32;
+  for (int i = 0; i < 16; ++i) {
+    uint32_t previous = 0, address = 0;
+    if (!load(frame, previous) || previous <= frame || !load(previous - 8, address)) {
+      break;
+    }
+    stack += fmt::format(" {:08X}", address);
+    frame = previous;
+  }
+  REXLOG_ERROR("  object:{}", words);
+  REXLOG_ERROR("  guest stack (return addresses):{}", stack);
   REX_FATAL("Call to invalid or unregistered function at guest address 0x{:08X}",
             ctx.last_indirect_target);
 }

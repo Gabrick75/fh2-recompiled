@@ -6,6 +6,7 @@
 
 #include "nfsmw_shader_library.h"
 
+#include <atomic>
 #include <rex/cvar.h>
 #include <rex/logging.h>
 
@@ -280,7 +281,17 @@ bool FetchCoherentes(const EntradaShader& vs, std::span<const uint32_t> parchead
 // nfsmw_nativo_sombra_minimo. The library has tfetch2DSombraMin if the pixel shader's SPIR-V contains the
 // NFSMW_MARCA_SOMBRA_MINIMO constant from shader_common.h (a 32-bit OpConstant): nothing else uses it.
 constexpr uint32_t kMarcaSombraMinimo = 0x5E3B1A84u;
-static bool TieneMarcaSombraMinimo(const std::vector<uint32_t>& spirv) {
+#if defined(FH2_RECOMP)
+// The dirt layer of the paint shaders (AddDirt in tools/xenos/recomp/nfsmw_hlsl.cpp): the 0.1031 of its noise.
+constexpr uint32_t kFh2MarcaBarro = 0x3DD32618u;
+static std::atomic<bool> g_fh2_barro{false};
+
+// For fh2_sujeira.cpp: whether the loaded library can draw it.
+bool Fh2LibraryHasDirt() {
+  return g_fh2_barro.load(std::memory_order_relaxed);
+}
+#endif
+static bool TieneMarca(const std::vector<uint32_t>& spirv, uint32_t marca = kMarcaSombraMinimo) {
   if (spirv.size() < 5 || spirv[0] != 0x07230203u) {
     return false;
   }
@@ -289,7 +300,7 @@ static bool TieneMarcaSombraMinimo(const std::vector<uint32_t>& spirv) {
     if (palabras == 0 || i + palabras > spirv.size()) {
       return false;
     }
-    if ((spirv[i] & 0xFFFF) == 43 && palabras == 4 && spirv[i + 3] == kMarcaSombraMinimo) {
+    if ((spirv[i] & 0xFFFF) == 43 && palabras == 4 && spirv[i + 3] == marca) {
       return true;
     }
     i += palabras;
@@ -486,6 +497,9 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
   uint32_t con_kill = 0, sin_kill = 0;
   uint32_t con_mapa_sombras = 0, con_minimo = 0;  // nfsmw_nativo_sombra_minimo
 #if defined(FH2_RECOMP)
+  uint32_t fh2_con_barro = 0;
+#endif
+#if defined(FH2_RECOMP)
   uint32_t fh2_con_booleanos = 0, fh2_con_atajos = 0;
 #endif
   d.entradas.clear();
@@ -504,7 +518,10 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
       e.descarta = e.kills != 1;                // 1 = only the alpha test one
       (e.descarta ? con_kill : sin_kill) += 1;
       // nfsmw_nativo_sombra_minimo. Whether its SPIR-V can take the shadow map minimum.
-      e.sombra_minimo = TieneMarcaSombraMinimo(shaders[i].spirv);
+      e.sombra_minimo = TieneMarca(shaders[i].spirv);
+#if defined(FH2_RECOMP)
+      fh2_con_barro += TieneMarca(shaders[i].spirv, kFh2MarcaBarro) ? 1 : 0;
+#endif
       for (const SamplerShader& s : e.samplers) {
         if (s.mapa_sombras) {
           ++con_mapa_sombras;
@@ -579,6 +596,8 @@ bool ShadersNativos::Cargar(const std::filesystem::path& archivo) {
   REXLOG_INFO("[fh2 nativo] shader library version: {}",
               version ? fmt::format("{}.{}.{}", version / 10000, version / 100 % 100, version % 100)
                       : std::string("none (from before 0.5.1)"));
+  g_fh2_barro = fh2_con_barro > 0;
+  REXLOG_INFO("[fh2 nativo] pixel shaders with the dirt layer: {}", fh2_con_barro);
   REXLOG_INFO("[fh2 nativo] booleanos fijables: {} pixel shaders; con atajos: {}", fh2_con_booleanos,
               fh2_con_atajos);
 #endif
