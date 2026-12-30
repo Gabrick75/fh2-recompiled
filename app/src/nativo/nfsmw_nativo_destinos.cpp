@@ -772,7 +772,8 @@ REXCVAR_DEFINE_INT32(fh2_nativo_perfil_pases_s, 0, "FH2",
                      "Test: every this many seconds, log one frame pass by pass ('perfil'): targets, area, draws, indices, "
                      "GPU time and main shaders. Needs fh2_nativo_medir_gpu. 0 = never");
 REXCVAR_DEFINE_INT32(fh2_nativo_reciclar_resueltas_mb, 64, "FH2",
-                     "Most memory the resolved texture pool may hold, estimated at 8 bytes a pixel (MB)");
+                     "Most memory the resolved texture pool may hold, estimated at 8 bytes a pixel (MB); above fh2_nativo_escala "
+                     "100 it grows with the area drawn");
 REXCVAR_DEFINE_BOOL(fh2_nativo_variantes_limpias, true, "FH2",
                     "With fh2_nativo_variantes: a kept texture is cleared when it comes back, as a new image would be");
 REXCVAR_DEFINE_BOOL(fh2_nativo_variantes, false, "FH2",
@@ -5849,8 +5850,12 @@ class DestinosVulkan final : public DestinosNativos, public ContextoDestinos {
     const Fh2ClaveReciclaje clave{imagen.ancho, imagen.alto, imagen.formato, imagen.fh2_uso};
     auto& libres = fh2_reciclaje_[clave];
     const uint64_t bytes = Fh2BytesReciclaje(imagen);
-    if (libres.size() >= 2 ||
-        fh2_reciclaje_bytes_ + bytes > uint64_t(std::max(0, REXCVAR_GET(fh2_nativo_reciclar_resueltas_mb))) << 20) {
+    // The limit is for 1280x720: above it (fh2_nativo_escala) the same textures take the scale squared. Without that the
+    // big ones stop fitting and are created and destroyed every frame again.
+    const uint64_t escala = std::max<uint32_t>(fh2_escala_, 100);
+    const uint64_t maximo =
+        (uint64_t(std::max(0, REXCVAR_GET(fh2_nativo_reciclar_resueltas_mb))) << 20) * escala * escala / 10000;
+    if (libres.size() >= 2 || fh2_reciclaje_bytes_ + bytes > maximo) {
       return false;
     }
     imagen.fh2_borrar = false;
