@@ -30,7 +30,8 @@ final class Pickers {
         if (save) start = new File(home, name == null ? "" : name).getPath();
         else if (!new File(start).isDirectory()) start = home;
 
-        List<String> zenity = new ArrayList<>(List.of("zenity", "--file-selection", "--filename=" + (save ? start : start + "/")));
+        // Zenity 4 opens the parent of a folder it is given: the name of nothing in it (a space) opens the folder itself.
+        List<String> zenity = new ArrayList<>(List.of("zenity", "--file-selection", "--filename=" + (save ? start : start + "/ ")));
         if (folder) zenity.add("--directory");
         if (save) zenity.add("--save");
         List<String> kdialog = List.of("kdialog", folder ? "--getexistingdirectory" : save ? "--getsavefilename"
