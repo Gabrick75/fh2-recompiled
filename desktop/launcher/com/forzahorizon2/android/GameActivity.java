@@ -114,7 +114,9 @@ public class GameActivity extends android.app.Activity {
                 || a.startsWith("--render_target_path_vulkan=") || a.startsWith("--vulkan_native_shader_features=")
                 || a.startsWith("--vulkan_require_"));
         // Stretched to the whole screen, the game widens its world to the screen's shape (fh2_tela_aspecto).
-        boolean fill = PcOptions.fullscreen(this) && GameOptions.stretch(this);
+        String[] extra = getIntent().getStringArrayExtra("fh2.args");
+        boolean window = extra != null && Arrays.asList(extra).contains("--fullscreen=false");
+        boolean fill = PcOptions.fullscreen(this) && !window && GameOptions.stretch(this);
         java.awt.GraphicsDevice[] monitors = Platform.monitors();
         if (fill && monitors.length > 0) {
             java.awt.DisplayMode mode = monitors[Math.min(PcOptions.monitor(this), monitors.length - 1)].getDisplayMode();
@@ -123,7 +125,6 @@ public class GameActivity extends android.app.Activity {
         args.add("--present_letterbox=" + !fill);
         PcOptions.arguments(this, args);
         args.add("--log_file=" + log);
-        String[] extra = getIntent().getStringArrayExtra("fh2.args");
         for (String option : extra == null ? new String[0] : extra) {
             int eq = option.indexOf('=');
             String name = eq > 0 ? option.substring(0, eq + 1) : option;

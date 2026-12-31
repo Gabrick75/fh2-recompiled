@@ -45,7 +45,7 @@ for file in $GAME/fh2 $GAME/libfh2_SpeechFacade_default.so $GAME/libfh2_XMediaFa
     chmod 755 "$DIR/app/$(basename "$file")"
 done
 # The libraries beside the program, not in the build's folders.
-python3 desktop/set_rpath.py "$DIR"/app/{fh2,libfh2_SpeechFacade_default.so,libfh2_XMediaFacade_default.so,librexgpu-xenos.so,librexruntime.so}
+python3 desktop/set_rpath.py "$DIR"/app/{fh2,libfh2_SpeechFacade_default.so,libfh2_XMediaFacade_default.so,librexgpu-xenos.so,librexruntime.so,libfh2_home_video.so,fh2_gpu_probe}
 missing=$(cd "$DIR/app" && ldd fh2 lib*.so | grep 'not found' || true)
 [ -z "$missing" ] || { echo "$missing" >&2; exit 1; }
 
