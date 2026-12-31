@@ -99,7 +99,8 @@ std::unique_ptr<IGraphicsSystem> LoadGpuPlugin(std::string_view name, std::strin
   // bionic searches the app's nativeLibraryDir for the packaged plugin.
   auto path = std::filesystem::path(PluginFileName(name));
 #else
-  auto path = rex::filesystem::GetExecutableFolder() / PluginFileName(name);
+  // Next to the real executable: GetExecutableFolder can name the launcher's data folder (REX_APP_FOLDER).
+  auto path = rex::filesystem::GetExecutablePath().parent_path() / PluginFileName(name);
 #endif
 #if !REX_PLATFORM_ANDROID
   if (!std::filesystem::exists(path)) {

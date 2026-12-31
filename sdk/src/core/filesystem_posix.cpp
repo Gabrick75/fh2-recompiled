@@ -133,9 +133,10 @@ std::filesystem::path GetExecutablePath() {
 }
 
 std::filesystem::path GetExecutableFolder() {
-#if defined(__ANDROID__)
-  // The process is app_process under /system/bin, which the app can neither read files from nor write to.
-  // The Activity names the app's own folder (settings, shader library, caches, logs) before starting.
+#if !defined(__SWITCH__)
+  // Where the settings, shader library, caches and logs go when the executable's own folder cannot hold them. On
+  // Android the process is app_process under /system/bin, which the app can neither read files from nor write to;
+  // on Linux the AppImage is mounted read-only. The launcher names a folder of its own before starting the game.
   if (auto carpeta = rex::platform::env::get("REX_APP_FOLDER"); carpeta && !carpeta->empty()) {
     return std::filesystem::path(*carpeta);
   }
