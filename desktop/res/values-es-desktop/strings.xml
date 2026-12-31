@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pc_cpu_unsupported">Este procesador no tiene las instrucciones que el juego necesita (AVX2, BMI2 y FMA: Intel desde 2013, AMD desde 2015).</string>
+    <string name="pc_game_not_started">El juego no se abrió: %1$s</string>
+    <string name="pc_game_crashed">El juego se cerró de forma inesperada (código %1$d). Lo que pasó está en este registro:\n%2$s</string>
+    <string name="pc_fullscreen" formatted="false">Pantalla completa</string>
+    <string name="pc_fullscreen_description" formatted="false">Desactivada, el juego abre en una ventana. Se aplica la próxima vez que se abra el juego.</string>
+    <string name="pc_monitor" formatted="false">Monitor</string>
+    <string name="pc_monitor_description" formatted="false">Dónde se abre el juego.</string>
+    <string name="pc_gpu" formatted="false">Tarjeta gráfica</string>
+    <string name="pc_gpu_description" formatted="false">Cuál dibuja el juego. Automática: la primera que funcione.</string>
+    <string name="pc_gpu_automatic" formatted="false">Automática</string>
+    <string name="pc_compatible" formatted="false">Compatible</string>
+    <string name="pc_missing" formatted="false">Falta</string>
+    <string name="pc_no_gpu" formatted="false">No se encontró ninguna tarjeta gráfica con Vulkan. Instala o actualiza su controlador.</string>
+    <string name="to_jogos" formatted="false">A ~/.local/share/fh2-recompiled/</string>
+    <string name="no_save_to_import_in_jogos" formatted="false">Ninguna partida para importar en ~/.local/share/fh2-recompiled/</string>
+    <string name="save_exported_to_jogos" formatted="false">Partida exportada a ~/.local/share/fh2-recompiled/</string>
+    <string name="export_copies_your_progress_profile_and" formatted="false">Exportar copia tu progreso (perfil y partidas). Importar reemplaza el progreso actual por una exportación o por una de las copias automáticas (%1$s-saves). Para traer la partida del teléfono, copia su carpeta exportada a %1$s-saves-exportados, en ~/.local/share/fh2-recompiled, e impórtala.</string>
+    <string name="a_disc_image_the_xbox_360" formatted="false">El juego se lee de donde está, de una ISO del disco de Xbox 360 o de una carpeta con el juego extraído: no se copia nada. El fh2_shaders.nfsp del renderizador nativo va junto a la ISO, en la carpeta del juego o en ~/.local/share/fh2-recompiled/%1$s.</string>
+    <string name="fifo_waits_for_the_screen_s" formatted="false">FIFO sigue el ritmo de la pantalla, sin cortes en la imagen. MAILBOX muestra cada cuadro en cuanto está listo: algo menos de retraso, con más trabajo.</string>
+    <string name="the_final_image_and_what_shows" formatted="false">La imagen final y la ventana.</string>
+    <string name="the_processor_and_the_gpu_driver" formatted="false">El procesador y la tarjeta gráfica.</string>
+    <string name="gpu_driver" formatted="false">Tarjeta gráfica</string>
+    <string name="forza_horizon_2_for_the_xbox" formatted="false">Forza Horizon 2 de Xbox 360, recompilado para la computadora.</string>
+    <string name="could_not_find_that_iso_s" formatted="false">No se pudo abrir esa ISO.</string>
+    <string name="logs_and_device_information_in_a" formatted="false">Registros e información de la computadora en un .zip, para investigar un problema. No se envía nada.</string>
+    <string name="the_game_s_cap_30_is" formatted="false">El máximo de cuadros por segundo, de 24 a Libre; 30 es el de Xbox 360. Por encima, el juego muestra más cuadros si la computadora puede. Las pantallas de inicio y las cargas pueden ir al doble.</string>
+    <string name="foliage_coverage_description" formatted="false">Con MSAA, los arbustos y las hojas tienen bordes suaves (alpha to coverage). Desactivada: bordes firmes, como sin MSAA. Solo en el renderizador nativo.</string>
+    <string name="car_pack_invalid" formatted="false">Esta carpeta no es un mod de autos: no tiene \"media/db/gamedb.slt\" dentro.</string>
+    <string name="car_mod_offer" formatted="false">Forza Horizon 2 XE añade más de 100 autos. Lo hace la comunidad y no forma parte de esta app.\n\nLa descarga pesa 910 MB y viene de la página oficial del mod, que se abre en tu navegador. Después vuelve aquí y elige el .7z con el botón del medio. Instalado, ocupa 1,3 GB.</string>
+    <string name="pc_window">Ventana</string>
+    <string name="restore_defaults_description">Gráficos y Rendimiento vuelven a como venían. La tarjeta gráfica elegida se mantiene.</string>
+</resources>

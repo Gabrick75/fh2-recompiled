@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of the computer's launcher: those that read differently from the phone's, by the same names, and its own. -->
+<resources>
+    <string name="pc_cpu_unsupported">This processor does not have the instructions the game needs (AVX2, BMI2 and FMA: Intel from 2013 on, AMD from 2015 on).</string>
+    <string name="pc_game_not_started">The game did not start: %1$s</string>
+    <string name="pc_game_crashed">The game closed unexpectedly (code %1$d). What happened is in this log:\n%2$s</string>
+    <string name="pc_fullscreen" formatted="false">Full screen</string>
+    <string name="pc_fullscreen_description" formatted="false">Off, the game opens in a window. Applies the next time the game opens.</string>
+    <string name="pc_monitor" formatted="false">Monitor</string>
+    <string name="pc_monitor_description" formatted="false">Where the game opens.</string>
+    <string name="pc_gpu" formatted="false">Graphics card</string>
+    <string name="pc_gpu_description" formatted="false">Which one draws the game. Automatic: the first one that works.</string>
+    <string name="pc_gpu_automatic" formatted="false">Automatic</string>
+    <string name="pc_compatible" formatted="false">Compatible</string>
+    <string name="pc_missing" formatted="false">Missing</string>
+    <string name="pc_no_gpu" formatted="false">No graphics card with Vulkan was found. Install or update its driver.</string>
+    <string name="to_jogos" formatted="false">To ~/.local/share/fh2-recompiled/</string>
+    <string name="no_save_to_import_in_jogos" formatted="false">No save to import in ~/.local/share/fh2-recompiled/</string>
+    <string name="save_exported_to_jogos" formatted="false">Save exported to ~/.local/share/fh2-recompiled/</string>
+    <string name="export_copies_your_progress_profile_and" formatted="false">Export copies your progress (profile and saves). Import replaces the current progress with an export or one of the automatic backups (%1$s-saves). To take a save from the phone, copy its exported folder into %1$s-saves-exportados in ~/.local/share/fh2-recompiled and import it.</string>
+    <string name="a_disc_image_the_xbox_360" formatted="false">The game is read from where it is, an ISO of the Xbox 360 disc or a folder with the extracted game: nothing is copied. The native renderer\'s fh2_shaders.nfsp goes beside the ISO, in the game\'s folder or in ~/.local/share/fh2-recompiled/%1$s.</string>
+    <string name="fifo_waits_for_the_screen_s" formatted="false">FIFO follows the screen\'s pace, without tearing. MAILBOX shows each frame as soon as it is ready: a little less delay, for more work.</string>
+    <string name="the_final_image_and_what_shows" formatted="false">The final image and the window.</string>
+    <string name="the_processor_and_the_gpu_driver" formatted="false">The processor and the graphics card.</string>
+    <string name="gpu_driver" formatted="false">Graphics card</string>
+    <string name="forza_horizon_2_for_the_xbox" formatted="false">Forza Horizon 2 for the Xbox 360, recompiled for the computer.</string>
+    <string name="could_not_find_that_iso_s" formatted="false">That ISO could not be opened.</string>
+    <string name="logs_and_device_information_in_a" formatted="false">Logs and the computer\'s information in a .zip, to look into a problem. Nothing is sent.</string>
+    <string name="the_game_s_cap_30_is" formatted="false">The most frames per second, from 24 to Unlimited; 30 is the Xbox 360\'s. Above it the game shows more frames if the computer can. Title screens and loading may run at double.</string>
+    <string name="foliage_coverage_description" formatted="false">With MSAA, bushes and leaves get soft edges (alpha to coverage). Off: hard edges, as without MSAA. Native renderer only.</string>
+    <string name="car_pack_invalid" formatted="false">This folder is not a car mod: it has no \"media/db/gamedb.slt\" inside.</string>
+    <string name="car_mod_offer" formatted="false">Forza Horizon 2 XE adds more than 100 cars. The community makes it and it is not part of this app.\n\nThe download is 910 MB, from the mod\'s official page, which opens in your browser. Then come back here and choose the .7z with the middle button. Installed, it takes 1.3 GB.</string>
+    <string name="pc_window">Window</string>
+    <string name="restore_defaults_description">Graphics and Performance go back to how they came. The chosen graphics card stays.</string>
+</resources>

@@ -197,6 +197,24 @@ o ponteiro na primeira vez que se mexe. Qualquer tecla pode ser trocada dentro d
 opções do próprio jogo, categoria *Input/Keybinds/Controller*). Os controles de toque saem de cena quando um
 teclado ou um mouse é conectado ou usado e voltam quando eles saem ou no primeiro toque.
 
+## Rodando no Linux
+
+O AppImage tem o mesmo launcher do app de Android e o programa do jogo num arquivo só, para computadores x86-64 com
+AVX2 (Intel a partir de 2013, AMD a partir de 2015), placa de vídeo com Vulkan 1.1 ou mais novo e glibc 2.38 ou mais
+nova (Ubuntu 24.04, Fedora 39, Debian 13 ou mais novos).
+
+1. Gere o arquivo, depois do passo 3 acima feito com `-DCMAKE_C_FLAGS=-march=x86-64-v3 -DCMAKE_CXX_FLAGS=-march=x86-64-v3`:
+   `desktop/build_appimage.sh`. Ele fica em `desktop/out`.
+2. Marque o arquivo como executável e abra. Em **Jogo, Saves e MODS**, escolha a sua imagem de disco (.iso) ou a pasta
+   com o jogo extraído.
+3. Clique em **Jogar**. Durante o jogo, F3 mostra o FPS e F4 abre as configurações e as teclas.
+
+`--play` abre o jogo direto com as opções salvas. Os saves, as cópias automáticas deles e os logs ficam em
+`~/.local/share/fh2-recompiled`, e as opções em `~/.config/fh2-recompiled`.
+
+Como é feito: `desktop/shim` implementa com Java2D as classes do Android que o launcher usa, e o código do próprio
+launcher, em `android/`, é compilado sobre ela; `desktop/launcher` tem as poucas classes que no computador são outras.
+
 ## Tutoriais
 
 - [Tutorial — Build do Android e biblioteca de shaders (português)](TUTORIAL_SHADERS_PT-BR.md): clone, codegen, biblioteca `fh2_shaders.nfsp`, APK, instalação no Moto G9 Play (Adreno 610) e configuração do renderizador nativo com fallback sem descriptor indexing (método A), sem Turnip.

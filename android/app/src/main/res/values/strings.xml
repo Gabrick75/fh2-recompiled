@@ -468,4 +468,5 @@
     <string name="video_driver_failed_imported">The video driver %1$s stopped responding and the game cannot continue. Anything since the last autosave is lost.\n\nChange the driver: use the system one, or choose another in Performance, and open the game again.</string>
     <string name="video_driver_failed_system">This device\'s video driver stopped responding and the game cannot continue. Anything since the last autosave is lost.\n\nOpen the game again. If it keeps happening, change the driver in Performance (Adreno GPUs only) or lower the graphics options.</string>
     <string name="use_the_system_driver">Use the system driver</string>
+    <string name="overlay_keys">Shown by the game\'s own overlay. In the game: F3 shows the FPS and frame times, F4 opens the settings and the keys.</string>
 </resources>

@@ -1,4 +1,7 @@
+// The GPU test of the launchers: Android's through JNI, the computer's as a program (desktop/native/gpu_probe.cpp).
+#if defined(__ANDROID__)
 #include <jni.h>
+#endif
 #include <vulkan/vulkan.h>
 #include <rex/ui/vulkan/android_gpu_driver.h>
 #include <dlfcn.h>
@@ -37,7 +40,9 @@ bool FolderMapped(const char* directory) {
   return false;
 }
 
-std::string Probe(const char* hooks, const char* temp, const char* directory, const char* library) {
+// One GPU of the system's list, and how many there are (gpu_count).
+std::string Probe(const char* hooks, const char* temp, const char* directory, const char* library,
+                  uint32_t gpu_index = 0, uint32_t* gpu_count = nullptr) {
   struct Loader {
     void* handle;
     ~Loader() { if (handle) dlclose(handle); }
@@ -96,8 +101,13 @@ std::string Probe(const char* hooks, const char* temp, const char* directory, co
     vkDestroyInstance(instance, nullptr);
     return "{\"compatible\":false,\"missing\":[\"No se pudo consultar la GPU\"]}";
   }
+  if (gpu_count) *gpu_count = count;
+  if (gpu_index >= count) {
+    vkDestroyInstance(instance, nullptr);
+    return "{\"driverLoadFailed\":true,\"compatible\":false}";
+  }
   // Android's native renderer selects the first physical device by default.
-  VkPhysicalDevice gpu = devices[0];
+  VkPhysicalDevice gpu = devices[gpu_index];
   VkPhysicalDeviceProperties props{};
   VkPhysicalDeviceFeatures features{};
   vkGetPhysicalDeviceProperties(gpu, &props);
@@ -240,6 +250,7 @@ std::string Probe(const char* hooks, const char* temp, const char* directory, co
               std::to_string(VK_VERSION_MINOR(props.apiVersion)) + "." + std::to_string(VK_VERSION_PATCH(props.apiVersion)))
          << ",\"driverVersion\":" << props.driverVersion
          << ",\"vendorId\":" << props.vendorID
+         << ",\"deviceType\":" << int(props.deviceType)
          << ",\"requestedDriver\":" << Json(library && *library ? library : "system")
          << ",\"driverName\":" << Json(driver.driverName)
          << ",\"driverInfo\":" << Json(driver.driverInfo)
@@ -273,6 +284,7 @@ std::string Probe(const char* hooks, const char* temp, const char* directory, co
 }
 }  // namespace
 
+#if defined(__ANDROID__)
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_forzahorizon2_android_Diagnostics_nativeGpuReport(JNIEnv* env, jclass, jstring hooks,
     jstring temp, jstring directory, jstring library) {
@@ -294,3 +306,4 @@ Java_com_forzahorizon2_android_Diagnostics_nativeGpuReport(JNIEnv* env, jclass, 
   env->ReleaseStringUTFChars(library, l);
   return env->NewStringUTF(report.c_str());
 }
+#endif

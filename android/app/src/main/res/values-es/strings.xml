@@ -466,4 +466,5 @@
     <string name="video_driver_failed_imported">El driver de vídeo %1$s dejó de responder y el juego no puede continuar. Se pierde lo ocurrido desde el último guardado automático.\n\nCambia el driver: usa el del sistema, o elige otro en Rendimiento, y abre el juego de nuevo.</string>
     <string name="video_driver_failed_system">El driver de vídeo del dispositivo dejó de responder y el juego no puede continuar. Se pierde lo ocurrido desde el último guardado automático.\n\nAbre el juego de nuevo. Si sigue pasando, cambia el driver en Rendimiento (solo en GPU Adreno) o baja las opciones gráficas.</string>
     <string name="use_the_system_driver">Usar el driver del sistema</string>
+    <string name="overlay_keys">Lo muestra el propio juego. Durante la partida: F3 muestra los FPS y el tiempo de los cuadros, F4 abre los ajustes y las teclas.</string>
 </resources>

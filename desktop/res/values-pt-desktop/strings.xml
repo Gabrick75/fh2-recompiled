@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pc_cpu_unsupported">Este processador não tem as instruções de que o jogo precisa (AVX2, BMI2 e FMA: Intel a partir de 2013, AMD a partir de 2015).</string>
+    <string name="pc_game_not_started">O jogo não abriu: %1$s</string>
+    <string name="pc_game_crashed">O jogo fechou de forma inesperada (código %1$d). O que aconteceu está neste log:\n%2$s</string>
+    <string name="pc_fullscreen" formatted="false">Tela cheia</string>
+    <string name="pc_fullscreen_description" formatted="false">Desligada, o jogo abre em janela. Vale na próxima vez que o jogo abrir.</string>
+    <string name="pc_monitor" formatted="false">Monitor</string>
+    <string name="pc_monitor_description" formatted="false">Onde o jogo abre.</string>
+    <string name="pc_gpu" formatted="false">Placa de vídeo</string>
+    <string name="pc_gpu_description" formatted="false">Qual delas desenha o jogo. Automática: a primeira que funcionar.</string>
+    <string name="pc_gpu_automatic" formatted="false">Automática</string>
+    <string name="pc_compatible" formatted="false">Compatível</string>
+    <string name="pc_missing" formatted="false">Faltando</string>
+    <string name="pc_no_gpu" formatted="false">Nenhuma placa de vídeo com Vulkan foi encontrada. Instale ou atualize o driver dela.</string>
+    <string name="to_jogos" formatted="false">Para ~/.local/share/fh2-recompiled/</string>
+    <string name="no_save_to_import_in_jogos" formatted="false">Nenhum save para importar em ~/.local/share/fh2-recompiled/</string>
+    <string name="save_exported_to_jogos" formatted="false">Save exportado para ~/.local/share/fh2-recompiled/</string>
+    <string name="export_copies_your_progress_profile_and" formatted="false">Exportar copia o seu progresso (perfil e saves). Importar troca o progresso atual por uma exportação ou por um dos backups automáticos (%1$s-saves). Para trazer o save do celular, copie a pasta exportada dele para %1$s-saves-exportados, em ~/.local/share/fh2-recompiled, e importe.</string>
+    <string name="a_disc_image_the_xbox_360" formatted="false">O jogo é lido de onde está, de uma ISO do disco do Xbox 360 ou de uma pasta com o jogo extraído: nada é copiado. O fh2_shaders.nfsp do renderizador nativo fica ao lado da ISO, na pasta do jogo ou em ~/.local/share/fh2-recompiled/%1$s.</string>
+    <string name="fifo_waits_for_the_screen_s" formatted="false">FIFO acompanha o ritmo da tela, sem cortes na imagem. MAILBOX mostra cada quadro assim que fica pronto: um pouco menos de atraso, com mais trabalho.</string>
+    <string name="the_final_image_and_what_shows" formatted="false">A imagem final e a janela.</string>
+    <string name="the_processor_and_the_gpu_driver" formatted="false">O processador e a placa de vídeo.</string>
+    <string name="gpu_driver" formatted="false">Placa de vídeo</string>
+    <string name="forza_horizon_2_for_the_xbox" formatted="false">Forza Horizon 2 do Xbox 360, recompilado para o computador.</string>
+    <string name="could_not_find_that_iso_s" formatted="false">Não foi possível abrir essa ISO.</string>
+    <string name="logs_and_device_information_in_a" formatted="false">Logs e informações do computador num .zip, para investigar um problema. Nada é enviado.</string>
+    <string name="the_game_s_cap_30_is" formatted="false">O máximo de quadros por segundo, de 24 a Livre; 30 é o do Xbox 360. Acima disso o jogo mostra mais quadros se o computador der conta. Telas de início e carregamentos podem ir ao dobro.</string>
+    <string name="foliage_coverage_description" formatted="false">Com MSAA, moitas e folhas ficam com bordas macias (alpha to coverage). Desligada: bordas firmes, como sem MSAA. Só no renderizador nativo.</string>
+    <string name="car_pack_invalid" formatted="false">Essa pasta não é um mod de carros: não tem \"media/db/gamedb.slt\" dentro.</string>
+    <string name="car_mod_offer" formatted="false">O Forza Horizon 2 XE adiciona mais de 100 carros. Ele é feito pela comunidade e não faz parte deste app.\n\nO download tem 910 MB e vem da página oficial do mod, que abre no seu navegador. Depois volte aqui e escolha o .7z pelo botão do meio. Instalado, ocupa 1,3 GB.</string>
+    <string name="pc_window">Janela</string>
+    <string name="restore_defaults_description">Gráficos e Desempenho voltam a como vieram. A placa de vídeo escolhida continua.</string>
+</resources>

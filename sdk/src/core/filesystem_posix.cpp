@@ -133,9 +133,10 @@ std::filesystem::path GetExecutablePath() {
 }
 
 std::filesystem::path GetExecutableFolder() {
-#if defined(__ANDROID__)
-  // The process is app_process under /system/bin, which the app can neither read files from nor write to.
-  // The Activity names the app's own folder (settings, shader library, caches, logs) before starting.
+#if !defined(__SWITCH__)
+  // Where the settings, shader library, caches and logs go when the executable's own folder cannot hold them. On
+  // Android the process is app_process under /system/bin, which the app can neither read files from nor write to;
+  // on Linux the AppImage is mounted read-only. The launcher names a folder of its own before starting the game.
   if (auto carpeta = rex::platform::env::get("REX_APP_FOLDER"); carpeta && !carpeta->empty()) {
     return std::filesystem::path(*carpeta);
   }
@@ -347,13 +348,16 @@ std::vector<FileInfo> ListFiles(const std::filesystem::path& path) {
     FileInfo info;
 
     info.name = ent->d_name;
+    // From stat and not readdir's d_type, which is no folder for a link to one and unknown on some file systems.
     struct stat st;
-    stat((path / info.name).c_str(), &st);
+    if (stat((path / info.name).c_str(), &st) != 0) {
+      continue;
+    }
     info.create_timestamp = convertUnixtimeToWinFiletime(st.st_ctime);
     info.access_timestamp = convertUnixtimeToWinFiletime(st.st_atime);
     info.write_timestamp = convertUnixtimeToWinFiletime(st.st_mtime);
     info.path = path;
-    if (ent->d_type == DT_DIR) {
+    if (S_ISDIR(st.st_mode)) {
       info.type = FileInfo::Type::kDirectory;
       info.total_size = 0;
     } else {

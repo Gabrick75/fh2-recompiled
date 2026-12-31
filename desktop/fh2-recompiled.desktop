@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=FH2 Recompiled
+Comment=Forza Horizon 2 for the Xbox 360, recompiled
+Comment[pt]=Forza Horizon 2 do Xbox 360, recompilado
+Comment[es]=Forza Horizon 2 de Xbox 360, recompilado
+Exec=AppRun
+Icon=fh2-recompiled
+Categories=Game;
+StartupWMClass=fh2-recompiled
+Terminal=false
