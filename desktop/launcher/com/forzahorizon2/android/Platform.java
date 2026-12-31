@@ -7,6 +7,8 @@ import android.widget.LinearLayout;
 import java.awt.DisplayMode;
 import java.awt.GraphicsDevice;
 import java.awt.GraphicsEnvironment;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -50,21 +52,30 @@ final class Platform {
         if (gpus.length() == 0) {
             return ui.group(ui.statusRow(tr(R.string.pc_gpu), tr(R.string.pc_no_gpu), false, tr(R.string.pc_missing)));
         }
-        String[] labels = new String[gpus.length() + 1];
-        int chosen = 0;
-        labels[0] = tr(R.string.pc_gpu_automatic);
+        // Drawing by the processor (llvmpipe) is only there when there is nothing else.
+        List<JSONObject> shown = new ArrayList<>();
         for (int i = 0; i < gpus.length(); i++) {
-            JSONObject gpu = gpus.optJSONObject(i);
-            labels[i + 1] = gpu.optString("gpu", "GPU " + i).replaceAll(" \\(.*", "");
-            if (gpu.optInt("index") == PcOptions.gpu(activity)) chosen = i + 1;
+            if (!Diagnostics.software(gpus.optJSONObject(i))) shown.add(gpus.optJSONObject(i));
         }
-        JSONObject now = Diagnostics.gpu();
-        boolean works = now.optBoolean("compatible");
-        return ui.group(
-                ui.dropdownRow(tr(R.string.pc_gpu), tr(R.string.pc_gpu_description), labels, chosen,
-                        i -> PcOptions.gpu(activity, i == 0 ? -1 : gpus.optJSONObject(i - 1).optInt("index"))),
-                ui.statusRow(now.optString("gpu"), "Vulkan " + now.optString("vulkan") + " · "
-                        + now.optString("driverName") + " " + now.optString("driverInfo"), works,
-                        tr(works ? R.string.pc_compatible : R.string.pc_missing)));
+        if (shown.isEmpty()) shown.add(gpus.optJSONObject(0));
+        List<View> rows = new ArrayList<>();
+        if (shown.size() > 1) {
+            String[] labels = new String[shown.size() + 1];
+            int chosen = 0;
+            labels[0] = tr(R.string.pc_gpu_automatic);
+            for (int i = 0; i < shown.size(); i++) {
+                labels[i + 1] = shown.get(i).optString("gpu", "GPU " + i).replaceAll(" \\(.*", "");
+                if (shown.get(i).optInt("index") == PcOptions.gpu(activity)) chosen = i + 1;
+            }
+            rows.add(ui.dropdownRow(tr(R.string.pc_gpu), tr(R.string.pc_gpu_description), labels, chosen,
+                    i -> PcOptions.gpu(activity, i == 0 ? -1 : shown.get(i - 1).optInt("index"))));
+        }
+        for (JSONObject gpu : shown) {
+            boolean works = gpu.optBoolean("compatible");
+            rows.add(ui.statusRow(gpu.optString("gpu"), "Vulkan " + gpu.optString("vulkan") + " · "
+                    + gpu.optString("driverName") + " " + gpu.optString("driverInfo"), works,
+                    tr(works ? R.string.pc_compatible : R.string.pc_missing)));
+        }
+        return ui.group(rows.toArray(new View[0]));
     }
 }

@@ -30,4 +30,5 @@
     <string name="car_pack_invalid" formatted="false">Essa pasta não é um mod de carros: não tem \"media/db/gamedb.slt\" dentro.</string>
     <string name="car_mod_offer" formatted="false">O Forza Horizon 2 XE adiciona mais de 100 carros. Ele é feito pela comunidade e não faz parte deste app.\n\nO download tem 910 MB e vem da página oficial do mod, que abre no seu navegador. Depois volte aqui e escolha o .7z pelo botão do meio. Instalado, ocupa 1,3 GB.</string>
     <string name="pc_window">Janela</string>
+    <string name="restore_defaults_description">Gráficos e Desempenho voltam a como vieram. A placa de vídeo escolhida continua.</string>
 </resources>

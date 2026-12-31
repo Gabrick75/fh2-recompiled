@@ -545,6 +545,7 @@ public final class Host {
     }
 
     static void wheel(float x, float y, float notches) {
+        layoutNow();
         ScrollView scroll = scrollAt(topView(), x, y);
         if (scroll != null) scroll.glideBy(notches * dp(64));
     }
