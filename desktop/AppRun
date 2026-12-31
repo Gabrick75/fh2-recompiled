@@ -1,0 +1,6 @@
+#!/bin/sh
+# The launcher, from wherever the AppImage is mounted.
+here=$(dirname "$(readlink -f "$0")")
+exec "$here/runtime/bin/java" -Xmx512m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -Dsun.java2d.xrender=true \
+    --add-opens java.desktop/sun.awt.X11=ALL-UNNAMED -Dfh2.install="$here/app" -Dfh2.assets="$here/app/assets" \
+    -cp "$here/app/launcher.jar:$here/app/libs/*" com.forzahorizon2.desktop.Main "$@"

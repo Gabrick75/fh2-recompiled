@@ -192,6 +192,24 @@ pointer the first time it moves. Any key can be changed in game with **F4** (the
 category *Input/Keybinds/Controller*). The on-screen pad gets out of the way when a keyboard or a mouse is
 connected or used, and comes back when they are gone or on the first touch.
 
+## Running on Linux
+
+The AppImage has the same launcher as the Android app and the game's program in one file, for x86-64 computers with
+AVX2 (Intel from 2013 on, AMD from 2015 on), a graphics card with Vulkan 1.1 or later and glibc 2.38 or later
+(Ubuntu 24.04, Fedora 39, Debian 13 or newer).
+
+1. Build it, after step 3 above done with `-DCMAKE_C_FLAGS=-march=x86-64-v3 -DCMAKE_CXX_FLAGS=-march=x86-64-v3`:
+   `desktop/build_appimage.sh`. It is written to `desktop/out`.
+2. Make the file executable and open it. In **Game, Saves and MODS**, choose your disc image (.iso) or the folder with
+   the extracted game.
+3. Click **Play**. In the game, F3 shows the FPS and F4 opens the settings and the keys.
+
+`--play` starts the game at once with the saved options. Saves, their automatic backups and the logs are in
+`~/.local/share/fh2-recompiled`, the options in `~/.config/fh2-recompiled`.
+
+How it is made: `desktop/shim` implements the Android classes the launcher uses on Java2D, and the launcher's own
+sources in `android/` are compiled against it; `desktop/launcher` has the few classes a computer needs differently.
+
 ## Tutorials
 
 - [Tutorial — Build do Android e biblioteca de shaders (português)](TUTORIAL_SHADERS_PT-BR.md): clone, codegen, biblioteca `fh2_shaders.nfsp`, APK, instalação no Moto G9 Play (Adreno 610) e configuração do renderizador nativo com fallback sem descriptor indexing (método A), sem Turnip.

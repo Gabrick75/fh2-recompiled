@@ -38,8 +38,8 @@ ReXGlue SDK v0.10.0.
 | [fmt](https://github.com/fmtlib/fmt), [spdlog](https://github.com/gabime/spdlog) | MIT |
 | [xxHash](https://github.com/Cyan4973/xxHash) | BSD-2-Clause |
 | [SIMDe](https://github.com/simd-everywhere/simde) | MIT |
-| [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) (Android launcher) | Apache-2.0 |
-| [XZ for Java](https://tukaani.org/xz/java.html) (Android launcher) | Public domain |
+| [Apache Commons Compress](https://commons.apache.org/proper/commons-compress/) (launchers) | Apache-2.0 |
+| [XZ for Java](https://tukaani.org/xz/java.html) (launchers) | Public domain |
 | [toml++](https://github.com/marzer/tomlplusplus) | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | MIT |
 | [o1heap](https://github.com/pavel-kirienko/o1heap) | MIT |
@@ -53,6 +53,11 @@ ReXGlue SDK v0.10.0.
 | [AndroidX](https://developer.android.com/jetpack/androidx) (core, documentfile, appcompat) | Apache-2.0 |
 | [Material Components for Android](https://github.com/material-components/material-components-android) | Apache-2.0 |
 | [libadrenotools](https://github.com/bylaws/libadrenotools) by Billy Laws, with linkernsbypass (custom Vulkan drivers on Android), stored whole in `sdk/thirdparty/libadrenotools` as in nfsmw-android: it is not part of ReXGlue SDK | BSD-2-Clause |
+| [Eclipse Temurin](https://adoptium.net) 21 (OpenJDK), the Java runtime inside the AppImage | GPL-2.0 with the Classpath Exception |
+| [SQLite JDBC](https://github.com/xerial/sqlite-jdbc) (Linux launcher), with [SQLite](https://sqlite.org) | Apache-2.0, public domain |
+| [JSON in Java](https://github.com/stleary/JSON-java) (Linux launcher) | Public domain |
+| [Roboto](https://github.com/googlefonts/roboto) fonts by Google (Linux launcher) | Apache-2.0 |
+| [AppImage](https://github.com/AppImage/type2-runtime) runtime, at the start of the AppImage | MIT |
 
 ### FFmpeg and libmspack (LGPL)
 

@@ -77,7 +77,7 @@ public final class MainActivity extends AppCompatActivity {
     private static final int REQUEST_NETWORK_ACCESS = 51;
     private static final String TREE_URI = "tree_uri";
     // Relative to the internal storage root (the "jogos" folder holds the user's games).
-    static final String GAME_FOLDER_NAME = "jogos/ForzaHorizon2";
+    static final String GAME_FOLDER_NAME = Platform.GAME_FOLDER;
     static final String PROJECT_URL = "https://github.com/Gabrick75/fh2-recompiled";
 
     private TextView importStatus;
@@ -1419,7 +1419,9 @@ public final class MainActivity extends AppCompatActivity {
         return pageScroll(ui.pageTitle(pageName(DISPLAY),
                         tr(R.string.the_final_image_and_what_shows)),
                 ui.header(tr(R.string.image)),
-                ui.group(resolutionRow(), stretchRow(), legacyStretchRow()),
+                ui.group(Platform.PHONE ? resolutionRow() : null, stretchRow(),
+                        Platform.PHONE ? legacyStretchRow() : null),
+                Platform.windowRows(this, ui),
                 ui.header(tr(R.string.presentation)),
                 ui.group(ui.choiceRow(GameOptions.PRESENT_MODE, tr(R.string.present_mode),
                                 tr(R.string.fifo_waits_for_the_screen_s),
@@ -1452,7 +1454,7 @@ public final class MainActivity extends AppCompatActivity {
                                         "1500"},
                                 GameOptions.HDR_PEAKS)) : null,
                 ui.header(tr(R.string.overlay)),
-                ui.group(ui.toggleRow(tr(R.string.show_fps),
+                !Platform.PHONE ? ui.footer(tr(R.string.overlay_keys)) : ui.group(ui.toggleRow(tr(R.string.show_fps),
                                 tr(R.string.a_counter_in_the_corner_frames),
                                 GameOptions.flag(this, GameOptions.SHOW_FPS),
                                 v -> GameOptions.flag(this, GameOptions.SHOW_FPS, v)),
@@ -1512,13 +1514,13 @@ public final class MainActivity extends AppCompatActivity {
                 ui.header(tr(R.string.processor)),
                 ui.group(processorRows()),
                 ui.header(tr(R.string.gpu_driver)),
-                driverGroup(),
-                ui.footer(adreno
+                Platform.PHONE ? driverGroup() : Platform.gpuRows(this, ui),
+                Platform.PHONE ? ui.footer(adreno
                         ? tr(R.string.import_an_android_driver_s_zip)
-                        : tr(R.string.turnip_and_qualcomm_drivers_are_for)),
-                ui.header(tr(R.string.vulkan_test)),
-                probeGroup(),
-                ui.footer(tr(R.string.opens_the_driver_the_way_the)),
+                        : tr(R.string.turnip_and_qualcomm_drivers_are_for)) : null,
+                Platform.PHONE ? ui.header(tr(R.string.vulkan_test)) : null,
+                Platform.PHONE ? probeGroup() : null,
+                Platform.PHONE ? ui.footer(tr(R.string.opens_the_driver_the_way_the)) : null,
                 SHOW_NOT_APPLIED ? ui.header(tr(R.string.not_applied_yet)) : null,
                 SHOW_NOT_APPLIED ? turboGroup() : null,
                 restoreDefaultsGroup());
@@ -1537,11 +1539,11 @@ public final class MainActivity extends AppCompatActivity {
     private View[] processorRows() {
         boolean nativeRenderer = GameOptions.nativeRenderer(this);
         List<View> rows = new ArrayList<>();
-        rows.add(ui.toggleRow(tr(R.string.pin_threads_to_cores),
+        if (Platform.PHONE) rows.add(ui.toggleRow(tr(R.string.pin_threads_to_cores),
                 tr(R.string.keeps_the_game_on_the_processor),
                 GameOptions.flag(this, GameOptions.PIN_THREADS),
                 v -> GameOptions.flag(this, GameOptions.PIN_THREADS, v)));
-        rows.add(ui.toggleRow(tr(R.string.fastest_core_for_the_game),
+        if (Platform.PHONE) rows.add(ui.toggleRow(tr(R.string.fastest_core_for_the_game),
                 tr(R.string.instead_of_the_ring_gives_the),
                 GameOptions.flag(this, GameOptions.JOGO_RAPIDO),
                 v -> GameOptions.flag(this, GameOptions.JOGO_RAPIDO, v)));
@@ -1579,7 +1581,7 @@ public final class MainActivity extends AppCompatActivity {
                     GameOptions.flag(this, GameOptions.TIGHT_AREA),
                     v -> GameOptions.flag(this, GameOptions.TIGHT_AREA, v)));
         }
-        if (GameOptions.PERFORMANCE_HINTS_IN_MENU) {
+        if (Platform.PHONE && GameOptions.PERFORMANCE_HINTS_IN_MENU) {
             rows.add(ui.toggleRow(tr(R.string.performance_hints_adpf),
                     tr(R.string.tells_android_how_long_each_frame),
                     GameOptions.flag(this, GameOptions.PERFORMANCE_HINTS),
@@ -1873,10 +1875,10 @@ public final class MainActivity extends AppCompatActivity {
                 ui.header(tr(R.string.volume)),
                 volumeBox,
                 volumeFooter,
-                ui.header(tr(R.string.vibration)),
-                vibrationBox,
-                ui.header(tr(R.string.touch_controls)),
-                touchBox);
+                Platform.PHONE ? ui.header(tr(R.string.vibration)) : null,
+                Platform.PHONE ? vibrationBox : null,
+                Platform.PHONE ? ui.header(tr(R.string.touch_controls)) : null,
+                Platform.PHONE ? touchBox : null);
     }
 
     // ---- Achievements: the game's, unlocked ones in the app's magenta, locked ones grey with a lock ------------
@@ -2381,8 +2383,8 @@ ui.footer(tr(R.string.a_disc_image_the_xbox_360, GAME_FOLDER_NAME)),
                         tr(R.string.writes_every_repetition_of_the_messages),
                         GameOptions.flag(this, GameOptions.VERBOSE_LOG),
                         v -> GameOptions.flag(this, GameOptions.VERBOSE_LOG, v)),
-                        rootReport,
-                        rootProfile),
+                        Platform.PHONE ? rootReport : null,
+                        Platform.PHONE ? rootProfile : null),
                 ui.footer(tr(R.string.logs_and_device_information_in_a)),
                 ui.header(tr(R.string.project)),
                 ui.group(ui.actionRow(tr(R.string.gabrick75_on_github),
