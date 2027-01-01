@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs the code generator on one edition tree and the two steps the build depends on.
+# Runs the code generator on one edition tree and the steps the build depends on.
 #
 #   REXGLUE=out/host/rexglue tools/codegen.sh app
 #   REXGLUE=out/host/rexglue tools/codegen.sh app_usa app_usa/enganchadas.txt app_usa/tabla.tsv
@@ -33,6 +33,8 @@ if [ -n "${2:-}" ]; then
 else
   "$PY" tools/llamadas_directas.py --gen "$APP/generated/default"
 fi
+echo "== atomics without the global lock"
+"$PY" tools/atomicos_sin_trava.py "$APP"/generated/*_default "$APP/generated/default"
 echo "== literal copies"
 if [ ! -f "$RAIZ/tools/copia_literal.py" ]; then
   echo "[aviso] sin tools/copia_literal.py; omitiendo copias literales."
